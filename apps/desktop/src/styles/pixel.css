@@ -208,6 +208,11 @@ html[data-view="settings"] body, html[data-view="note"] body { background: var(-
 .settings--welcome { background:
   url("slot://localhost/icon/pattern-bayer25-32") bottom left / 32px repeat-x,
   var(--oc-black); background-size: 32px 32px; }
+/* Clear of the dithered strip along the bottom, and Back / Next on black while a step scrolls. */
+.settings--welcome .welcome { padding-bottom: 48px; --nav-bg: var(--oc-black); }
+.row + .row.row--note { border-top: 0; }
+.row--note { color: var(--oc-mid); font-size: 12px; padding: 0 16px 12px; }
+.row--note + .row { border-top: 1px dashed var(--oc-charcoal); }
 .welcome__hero h1 { font-size: 22px; }
 .welcome__hero p { font-size: 13.5px; color: var(--oc-mid); }
 .welcome__step h2 { font-size: 15px; }
@@ -709,3 +714,8 @@ html[data-view="canvas"], html[data-view="canvas"] body, html[data-view="canvas"
 .scene3d__label--link { color: #a8a8a8; border-style: dashed; font-size: 11px; }
 .scene3d__label.is-lit { color: #0d0d0d; background: #f2f2f2; border-color: #f2f2f2; font-weight: 700; }
 .scene3d__label.is-dim { opacity: 0.35; }
+/* A ready-made model's parts: named when lit or pulled apart, quiet otherwise. */
+.scene3d__label.scene3d__label--detail { opacity: 0; transition: opacity 0.2s; font-size: 11px; }
+.scene3d__label.scene3d__label--detail.is-lit,
+.scene3d__labels.is-exploded .scene3d__label.scene3d__label--detail { opacity: 1; }
+.scene3d__labels.is-exploded .scene3d__label.scene3d__label--detail.is-dim { opacity: 0.35; }

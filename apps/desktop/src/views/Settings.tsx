@@ -1005,7 +1005,7 @@ function ShortcutRows({ view, onSaved }: { view: SettingsView | null; onSaved: (
         <ShortcutPicker value={dictate} other={talk} onPick={(c) => api.setSettings({ shortcut_dictate: c }).then(onSaved)} />
       </SRow>
       {(talk === "fn" || dictate === "fn") && (
-        <li className="muted small" style={{ listStyle: "none", padding: "0 0 8px" }}>
+        <li className="row row--note">
           fn on its own is shared with your Mac (press it twice for the Mac's own Dictation), so Pixie only starts once you've held fn for a moment. Quick presses stay the Mac's.
         </li>
       )}

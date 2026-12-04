@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.3 · unreleased
+3D explanations with real-looking computers, networks and things, a press kit, and small fixes to the welcome screens.
+
+- **Ready-made 3D models.** Instead of boxes and balls, Pixie now picks from 41 models built into the app: a server, a server rack, a router, a network switch, a firewall, a load balancer, a database, the cloud, Wi-Fi, a cell tower, a satellite and a person; a desktop, a monitor, a laptop, a phone, a tablet and a keyboard; a processor, memory, an SSD, a hard drive, a graphics card, a motherboard, a fan, a power supply and a battery; an office, a house, a factory, a document, a container, a lock and the Earth; a car, a tree, a solar panel, a wind turbine, a light bulb, a rocket and an airplane. They're drawn from code (no downloads, nothing added to the app's size worth mentioning) and look like the rest of Pixie's 3D.
+- **Network and system diagrams in 3D.** Ask how a website is served or how your home network works, and Pixie lays out the machines on the floor and joins them with labelled arrows that carry moving dots for the traffic.
+- **Every model has named parts.** A server has its drives, processor, memory, fans and power supply; a rack has each of its servers. Pixie can turn to and light up a part as it talks ("the power supply…"), and the part's name appears when it's lit. **Explode** now fades the model's case so the parts inside show, with each part named.
+
+- **A press kit.** [pixie.s41r4j.in/press.html](https://pixie.s41r4j.in/press.html) has everything for writing about Pixie or putting it in a video: the mark, the name and the two together in white and black (SVG, and PNG up to 3200 pixels on a transparent background), the personalities' faces, the app icon (.png, .icns, .ico), the animated logos, 12 screenshots, the colours with copy buttons, the fonts with their licences, a short and a long description, and a few rules. Take files one by one or everything in one ZIP. The name logo now spells "Pixie" in the app's pixel font (it still read "OpenClicky:)").
+
+- **The fn note sits in its row.** On the Keys step (and in Settings → General), "fn on its own is shared with your Mac…" ran to the window's edge with no margin and took the divider below it away; it's now a quiet note under Dictate, lined up with the rest.
+- **Back and Next stay clear and in reach.** On longer welcome steps the buttons sat on the dotted strip along the bottom of the window; they now sit above it and stay in view while the step scrolls.
+
 ## 0.8.2 · 2026-11-24
 Pixie now marks exactly what it's talking about, as it says it, and stays steady while it does.
 

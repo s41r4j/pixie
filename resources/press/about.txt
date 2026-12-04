@@ -1,0 +1,19 @@
+PIXIE
+
+Short
+Pixie is a free, open-source companion that lives in your Mac's notch: hold two keys and talk, and it sees your screen, answers out loud, points at things and does them for you.
+
+Long
+Pixie is a small AI companion for the Mac, with Windows and Linux previews. It lives in the notch at the top of the screen. Hold control and option and ask anything: Pixie hears you, sees what's on your screen, answers out loud, points at the button you're looking for, draws on a canvas or in 3D to explain, clicks and types for you, and hands bigger jobs to agents that work in the background. It uses the AI model you choose, with your own key. Speech recognition, screen reading and its natural voice run on your computer; chats, memory and settings stay there too, with no account and no telemetry.
+
+Facts
+Name:           Pixie (capital P)
+What:           An AI companion that lives in the notch
+Platforms:      macOS 14 or later (Apple silicon and Intel); Windows and Linux previews
+Price:          Free
+Licence:        MIT, open source
+First release:  5 November 2026
+Made by:        s41r4j
+Website:        https://pixie.s41r4j.in
+Source:         https://github.com/s41r4j/pixie
+Press kit:      https://pixie.s41r4j.in/press.html

@@ -165,6 +165,14 @@ from the note window continue the same conversation.
   Since 0.8.2 the window is destroyed on close (not hidden), drops quality after 30 slow frames
   (past the first 10, which compile shaders), pauses motion after 60 s untouched, and rebuilds
   from `scene3d_get` after `webglcontextrestored`.
+- Ready-made 3D models (0.8.3, `kits.rs`): `{"name", "kit"}` in a `scene3d` show is expanded by
+  `sanitize` into plain objects before cleaning: the body (named as asked, `kit` set) and its
+  parts (`<name> <part>`, `parent` the body or another part, `detail: true`, `of` the body).
+  Kits are written in kit space (y up, front +z, standing on the base point; parts relative to
+  their parent's centre); `scale` multiplies every length, and copies of a rotated part are
+  turned into its own frame (`unrotate`). The window shows a detail label only when lit or
+  exploded, puts a kit's label above the whole model, and fades a kit's body as it explodes.
+  `write_preview_scene` (an ignored test) writes a cleaned scene for `?preview=scene&scene=`.
 - Locks (0.8.2, `pixie_core::sync::LockOk`): `lock_ok()` instead of `.lock().unwrap()`, so a
   panic while a lock is held doesn't make every later lock panic too.
 - App ID (`rename.rs`): up to 0.8.0 the ID was `com.openclicky.app`; since 0.8.1 it's `pixie.s41r4j.in`

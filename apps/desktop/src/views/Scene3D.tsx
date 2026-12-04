@@ -2,7 +2,8 @@
 // Marks in the spoken answer ([[3d heart]]) turn the camera to one object and light it up.
 //
 // What it draws: plain shapes, tubes through points, profiles spun round, outlines pushed up,
-// gears; parts that belong to other parts; one object repeated hundreds of times in a single
+// gears; ready-made models (a server rack, a laptop…), which arrive from Rust already built from
+// those shapes as named parts whose labels show when lit or pulled apart; parts that belong to other parts; one object repeated hundreds of times in a single
 // draw call; soft light and shadows; spin, orbit, pulse and bob; dots flowing along arrows; an
 // exploded view and a cut through the middle.
 //
@@ -140,6 +141,11 @@ type Part = {
   motion: Motion;
   opacity: number;
   glow: number;
+  /** A ready-made model's part: its label stays hidden until it's lit or pulled apart. */
+  detail: boolean;
+  tag?: CSS2DObject;
+  /** The body of a ready-made model: its label goes above the whole model, not just the body. */
+  kit: boolean;
 };
 type Link = { a: Part; b: Part; line: THREE.Line; head: THREE.Mesh; tag?: CSS2DObject; dots?: THREE.Mesh[] };
 
@@ -300,6 +306,18 @@ export function Scene3D() {
       }
     };
 
+    /** How see-through a part is now: a ready-made model's body fades as it's pulled apart. */
+    const seen = (p: Part) => (p.kit ? p.opacity * (1 - 0.72 * explode) : p.opacity);
+    const fade = () => {
+      for (const p of parts.values()) {
+        if (!p.kit || (lit && lit.name !== p.name)) continue;
+        p.mat.opacity = seen(p);
+        p.mat.transparent = p.mat.opacity < 1;
+        p.mat.depthWrite = p.mat.opacity > 0.6;
+        if (p.edges) (p.edges.material as THREE.LineBasicMaterial).opacity = 0.85 * (1 - 0.6 * explode);
+      }
+    };
+
     const lower = () => {
       late = slow = 0;
       warm = 10;
@@ -337,6 +355,7 @@ export function Scene3D() {
       let changed = animating || growing;
       if (explode !== explodeTo) {
         explode += Math.sign(explodeTo - explode) * Math.min(Math.abs(explodeTo - explode), dt * 2.2);
+        fade();
         changed = true;
       }
       if (cutAt !== cutTo) {
@@ -352,7 +371,7 @@ export function Scene3D() {
           const t = Math.min(1, Math.max(0, (now - p.born) / 380));
           if (t < 1) growing = true;
           p.pivot.scale.setScalar(Math.max(0.001, t < 1 ? 1 - Math.pow(1 - t, 3) : 1));
-          if (p.label) p.label.style.opacity = t < 1 ? `${t}` : "";
+          if (p.label && !p.detail) p.label.style.opacity = t < 1 ? `${t}` : "";
         }
       }
       if (changed) {
@@ -447,8 +466,10 @@ export function Scene3D() {
     const light = (name: string | null) => {
       for (const [n, p] of parts) {
         const on = name === null || n === name;
-        p.mat.transparent = p.opacity < 1 || !on;
-        p.mat.opacity = on ? p.opacity : Math.min(p.opacity, 0.18);
+        p.mat.opacity = on ? seen(p) : Math.min(seen(p), 0.18);
+        p.mat.transparent = p.mat.opacity < 1;
+        // (Only a model's body: glass elsewhere never writes depth, as it was made.)
+        if (p.kit) p.mat.depthWrite = p.mat.opacity > 0.6;
         if (name !== null && n === name) {
           if (!p.glow) p.mat.emissive.setHex(0x3a3a3a);
           p.mat.emissiveIntensity = Math.max(1, p.glow);
@@ -495,6 +516,9 @@ export function Scene3D() {
       setExploded(false);
       setCut(false);
       const start = performance.now();
+      // Each object grows in after the one before; a scene of many parts (ready-made models)
+      // doesn't take longer for it.
+      const step = Math.max(18, Math.min(110, 3300 / Math.max(1, data.objects.length)));
       growing = true;
       hasMotion = false;
       data.objects.forEach((o, i) => {
@@ -532,11 +556,12 @@ export function Scene3D() {
         // A tube's middle is somewhere along its path, not where it's anchored.
         const radius = o.shape === "tube" || o.shape === "lathe" || o.shape === "extrude" ? Math.min(sphere.radius, 1.2) : sphere.radius;
         let label: HTMLDivElement | undefined;
+        let tag: CSS2DObject | undefined;
         if (o.label) {
           label = document.createElement("div");
-          label.className = "scene3d__label";
+          label.className = o.detail ? "scene3d__label scene3d__label--detail" : "scene3d__label";
           label.textContent = o.label;
-          const tag = new CSS2DObject(label);
+          tag = new CSS2DObject(label);
           // Above it as seen from outside, however the part itself is tilted.
           tag.position.copy(sphere.center).add(new THREE.Vector3(0, sphere.radius + 0.25, 0).applyQuaternion(pivot.quaternion.clone().invert()));
           pivot.add(tag);
@@ -552,7 +577,7 @@ export function Scene3D() {
           mat,
           edges,
           label,
-          born: start + Math.min(i, 30) * 110,
+          born: start + Math.min(i * step, 3300),
           radius,
           rest: pivot.position.clone(),
           turn: pivot.rotation.clone(),
@@ -560,6 +585,9 @@ export function Scene3D() {
           motion,
           opacity: o.opacity ?? 1,
           glow: o.material === "glow" ? 0.85 : 0,
+          detail: !!o.detail,
+          tag,
+          kit: !!o.kit,
         });
       });
       for (const l of data.links) {
@@ -589,6 +617,17 @@ export function Scene3D() {
       play = true;
       // Frame everything, and fit the light and the floor to it.
       group.updateMatrixWorld(true);
+      // A ready-made model's name sits above all of it (a person's head, a laptop's lid).
+      for (const p of parts.values()) {
+        if (!p.kit || !p.tag) continue;
+        const whole = new THREE.Box3();
+        p.pivot.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) whole.expandByObject(o);
+        });
+        if (whole.isEmpty()) continue;
+        const top = whole.getCenter(new THREE.Vector3()).setY(whole.max.y + 0.25);
+        p.tag.position.copy(p.pivot.worldToLocal(top));
+      }
       const box = new THREE.Box3().setFromObject(group);
       box.getCenter(centre);
       span = Math.max(2, box.getSize(new THREE.Vector3()).length());
@@ -598,7 +637,8 @@ export function Scene3D() {
         p.out.copy(p.rest);
         if (!inside) p.out.sub(centre);
         if (p.out.lengthSq() < 1e-4) p.out.set(0, inside ? 0.6 : 0, 0);
-        // Far enough to see between the parts, near enough to stay in the picture.
+        // Far enough to see between the parts, near enough to stay in the picture. (A ready-made
+        // model's body also fades as it comes apart, so the parts inside it show.)
         if (inside) p.out.multiplyScalar(0.7);
         else p.out.setLength(span * 0.2);
       }
@@ -616,7 +656,7 @@ export function Scene3D() {
       route(0);
       renderer.shadowMap.needsUpdate = true;
       spinFor(9000);
-      wake(Math.min(data.objects.length, 30) * 110 + 800);
+      wake(Math.min(data.objects.length * step, 3300) + 800);
     };
 
     const focus = (name: string) => {
@@ -635,6 +675,7 @@ export function Scene3D() {
       explode: (on) => {
         touched = performance.now();
         explodeTo = on ? 1 : 0;
+        labels.domElement.classList.toggle("is-exploded", on);
         setExploded(on);
         wake(900);
       },

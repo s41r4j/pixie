@@ -11,6 +11,9 @@ on:
       - "CHANGELOG.md"
       - "resources/icons/**"
       - "resources/fonts/**"
+      - "resources/press/**"
+      - "docs/assets/*.gif"
+      - "apps/desktop/src-tauri/icons/icon.*"
       - ".github/workflows/pages.yml"
   release:
     types: [published]

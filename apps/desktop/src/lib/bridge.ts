@@ -457,6 +457,11 @@ export type Scene3DObject = {
   outline?: number[][];
   teeth?: number;
   copies?: number[][];
+  /** A ready-made model's own part: its label shows only when it's lit or pulled apart. */
+  detail?: boolean;
+  /** The ready-made model this is (its body), or the one this part belongs to. */
+  kit?: string;
+  of?: string;
   motion?: {
     spin?: number;
     axis?: "x" | "y" | "z";

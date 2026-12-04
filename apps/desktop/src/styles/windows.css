@@ -66,6 +66,10 @@ html[data-view="settings"] body, html[data-view="note"] body { background: radia
 .welcome__step { display: flex; flex-direction: column; gap: 14px; animation: body-in 300ms var(--m-soft) both; max-height: 100%; overflow: auto; }
 .welcome__step h2 { font-size: 22px; font-weight: 600; }
 .welcome__nav { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+/* Back and Next stay in view while a long step scrolls under them. */
+.welcome__step > .welcome__nav { position: sticky; bottom: 0; z-index: 1; padding: 10px 0 2px; background: var(--nav-bg, var(--brand-ink)); }
+/* A note under a row (the fn explanation): part of the row above, in smaller muted text. */
+.row--note { display: block; padding-top: 0; background: transparent; border: 0; color: var(--secondary); font-size: 12px; line-height: 1.5; }
 .welcome__nav--center { justify-content: center; gap: 12px; }
 .welcome__dots { position: absolute; bottom: 18px; left: 0; right: 0; display: flex; justify-content: center; gap: 6px; }
 .welcome__dots i { width: 6px; height: 6px; border-radius: 3px; background: var(--tertiary); transition: width var(--m-in) var(--m-spring), background var(--m-in) ease; }

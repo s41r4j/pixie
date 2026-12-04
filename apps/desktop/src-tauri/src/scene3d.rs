@@ -21,9 +21,11 @@ const SHAPES: &[&str] = &["box", "sphere", "cylinder", "cone", "torus", "capsule
 const COLORS: &[&str] = &["white", "grey", "blue", "red", "green", "orange", "yellow", "pink", "purple", "teal", "brown", "black"];
 const MATERIALS: &[&str] = &["matte", "metal", "glass", "glow"];
 const MAX_OBJECTS: usize = 80;
+/// Kits add their parts: the most objects a scene draws once they're counted.
+const MAX_PARTS: usize = 320;
 /// Copies of one object are drawn in a single call, so hundreds are cheap; this is the most
 /// across the whole scene.
-const MAX_COPIES: usize = 600;
+const MAX_COPIES: usize = 1500;
 
 static SCENE: Mutex<Option<Value>> = Mutex::new(None);
 /// They clicked away from the 3D view: marks and view changes leave it closed.
@@ -46,6 +48,9 @@ pub fn tool() -> ToolDef {
         "type": "object",
         "properties": {
             "name": {"type": "string", "description": "short unique name, used by [[3d name]] marks"},
+            "kit": {"type": "string", "enum": crate::kits::ids(), "description": "a ready-made model with named parts; use instead of shape whenever one fits"},
+            "count": {"type": "integer", "description": "kit: servers in a server_rack, layers in a database, floors in an office"},
+            "scale": {"type": "number", "description": "kit: 0.25..4, 1 is life-size for the view (a server rack is 2.6 tall)"},
             "shape": {"type": "string", "enum": SHAPES},
             "at": {"type": "array", "items": {"type": "number"}, "description": "[x, y, z], about -5..5; y is up. With parent: relative to the parent"},
             "size": {"type": "array", "items": {"type": "number"}, "description": "[w, h, d] or [diameter]; about 0.3..4. tube: [thickness]. extrude and gear: [_, height]"},
@@ -60,10 +65,10 @@ pub fn tool() -> ToolDef {
             "profile": points("lathe: the outline spun around the y axis, [[radius, y], …] bottom to top (a bottle, vase, bell, rocket body)"),
             "outline": points("extrude: a flat outline on the ground, [[x, z], …], pushed up by size[1] (a floor plan, a wing, a letter, a country)"),
             "teeth": {"type": "integer", "description": "gear: 6..40"},
-            "copies": points("the same object again at each [x, y, z] (atoms, cells, bricks, seats); drawn in one go, so hundreds are fine"),
+            "copies": points("the same object again at each [x, y, z] offset (atoms, cells, bricks, seats); drawn in one go, so hundreds are fine. On a kit: whole models again, named \"name 2\", \"name 3\"…, up to 8"),
             "motion": {"type": "object", "description": "{spin: degrees per second, axis?: x|y|z} | {orbit: {around: name or [x,y,z], period: seconds}} | {pulse: {amount: 0.02..0.5, period: seconds}} (a heartbeat) | {bob: {height, period}}; may combine"}
         },
-        "required": ["name", "shape"]
+        "required": ["name"]
     });
     let link = json!({
         "type": "object",
@@ -72,7 +77,11 @@ pub fn tool() -> ToolDef {
     });
     ToolDef {
         name: "scene3d".into(),
-        description: "A 3D model in its own window they can spin, for things easier to grasp in 3D (anatomy, molecules, machines, planets, buildings, how parts stack or fit). Objects are labelled shapes placed in space: box, sphere, cylinder, cone, pyramid, dome, disc, torus, capsule, plane, ring (rings and tori lie flat: a ring is an orbit); tube (through a path of points); lathe (a profile spun round: bottles, bells); extrude (a flat outline pushed up); gear. Build real things from parts: parent makes one object part of another, rotate tilts it, copies repeats it, material (matte, metal, glass, glow) and opacity set its look, motion makes it spin, orbit, pulse or bob. links are arrows between objects; flow: true sends dots along one. Build it, then explain it out loud with a [[3d name]] mark in each sentence so the view turns to that part as you say it. action=focus turns to one object; explode (on: true|false) pulls the parts apart to show how they fit; cut (on: true|false) slices the model open to show the inside; close closes the window.".into(),
+        description: format!("A 3D model in its own window they can spin, for things easier to grasp in 3D (anatomy, molecules, machines, computers and networks, planets, buildings, how parts stack or fit). \
+READY-MADE MODELS FIRST: when a thing is one of these kits, use {{name, kit}} instead of building it from shapes; it looks like the real thing and comes with named parts you can mark, explode and cut open: {}. \
+A kit stands on its `at` point (y 0 is the floor), faces the viewer, is labelled with its title unless you give a label, and takes color (its body) and scale. Its parts are named \"<name> <part>\" (a server_rack called \"rack\" has \"rack server 1\", \"rack lights\"…); the result lists them. \
+For a network or system diagram (how a website is served, a home network, a data centre, a client and a server): one kit per machine on the floor, 2.5 to 3.5 apart in a row or a fan, a person kit for the user, cloud or globe for the internet; links between them with a short label (HTTPS, SQL, Wi-Fi) and flow: true for traffic. For the inside of a computer, show the desktop or one part (cpu, gpu, hard_drive…) and explode or cut it. \
+Everything else is built from labelled shapes placed in space: box, sphere, cylinder, cone, pyramid, dome, disc, torus, capsule, plane, ring (rings and tori lie flat: a ring is an orbit); tube (through a path of points); lathe (a profile spun round: bottles, bells); extrude (a flat outline pushed up); gear. Build real things from parts: parent makes one object part of another (also a part of a kit), rotate tilts it, copies repeats it, material (matte, metal, glass, glow) and opacity set its look, motion makes it spin, orbit, pulse or bob. Kits and shapes mix in one scene. links are arrows between objects; flow: true sends dots along one. Build it, then explain it out loud with a [[3d name]] mark in each sentence so the view turns to that object or part as you say it. action=focus turns to one object; explode (on: true|false) pulls the parts apart to show how they fit; cut (on: true|false) slices the model open to show the inside; close closes the window.", crate::kits::catalogue()),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -143,7 +152,24 @@ pub fn sanitize(input: &Value) -> Result<Value, String> {
     let mut names: Vec<String> = vec![];
     let mut objects = vec![];
     let mut copies_left = MAX_COPIES;
+    // Kits become their parts first (a kit whose name is taken is left out whole, so none of its
+    // parts lose their place); then everything is cleaned the same way.
+    let mut queue: Vec<Value> = vec![];
+    let mut seen: Vec<String> = vec![];
     for o in input.get("objects").and_then(Value::as_array).into_iter().flatten().take(MAX_OBJECTS) {
+        let name = o.get("name").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let key = name.to_lowercase();
+        match crate::kits::expand(o, &name) {
+            Some(_) if name.is_empty() || seen.contains(&key) => {}
+            Some(parts) => queue.extend(parts),
+            None => queue.push(o.clone()),
+        }
+        seen.push(key);
+    }
+    for o in &queue {
+        if objects.len() >= MAX_PARTS {
+            break;
+        }
         let name = o.get("name").and_then(Value::as_str).unwrap_or("").trim().to_string();
         let shape = o.get("shape").and_then(Value::as_str).unwrap_or("box");
         if name.is_empty() || names.contains(&name.to_lowercase()) {
@@ -198,6 +224,16 @@ pub fn sanitize(input: &Value) -> Result<Value, String> {
         if !copies.is_empty() {
             out["copies"] = json!(copies);
         }
+        // A kit's own parts: their labels show when they're lit or pulled apart.
+        if o["detail"].as_bool() == Some(true) {
+            out["detail"] = json!(true);
+        }
+        if let Some(k) = o["kit"].as_str() {
+            out["kit"] = json!(k);
+        }
+        if let Some(of) = o["of"].as_str() {
+            out["of"] = json!(of);
+        }
         names.push(name.to_lowercase());
         objects.push(out);
     }
@@ -221,6 +257,22 @@ pub fn sanitize(input: &Value) -> Result<Value, String> {
 
 fn names(scene: &Value) -> Vec<String> {
     scene["objects"].as_array().into_iter().flatten().filter_map(|o| o["name"].as_str().map(String::from)).collect()
+}
+
+/// What's in the scene, for the model: each object, and for a kit the parts it can mark.
+fn summary(scene: &Value) -> String {
+    let objs = scene["objects"].as_array().cloned().unwrap_or_default();
+    let mut out = vec![];
+    for o in objs.iter().filter(|o| o["detail"].as_bool() != Some(true)) {
+        let name = o["name"].as_str().unwrap_or("");
+        if o["kit"].is_string() {
+            let parts: Vec<&str> = objs.iter().filter(|p| p["of"].as_str() == Some(name)).filter_map(|p| p["name"].as_str()).collect();
+            out.push(if parts.is_empty() { name.to_string() } else { format!("{name} (parts: {})", parts.join(", ")) });
+        } else {
+            out.push(name.to_string());
+        }
+    }
+    out.join("; ")
 }
 
 pub async fn call(app: &AppHandle, input: &Value) -> Result<String, String> {
@@ -254,12 +306,13 @@ pub async fn call(app: &AppHandle, input: &Value) -> Result<String, String> {
         _ => {
             let scene = sanitize(input)?;
             let n = names(&scene);
+            let what = summary(&scene);
             *SCENE.lock_ok() = Some(scene.clone());
             DISMISSED.store(false, std::sync::atomic::Ordering::SeqCst);
             *SHOWN.lock_ok() = Some(std::time::Instant::now());
             open(app);
             emit(app, Event::new("scene3d.show", scene));
-            Ok(format!("Showing {} object(s) in 3D: {}. Use [[3d name]] in your sentences to turn to each.", n.len(), n.join(", ")))
+            Ok(format!("Showing {} object(s) in 3D: {what}. Use [[3d name]] (an object or one of its parts, by its full name) in your sentences to turn to each.", n.len()))
         }
     }
 }
@@ -397,6 +450,57 @@ mod tests {
     }
 
     #[test]
+    fn kits_become_named_parts_and_mix_with_shapes() {
+        let s = sanitize(&json!({ "objects": [
+            {"name": "Web", "kit": "server"},
+            {"name": "db", "kit": "database", "count": 2, "at": [3, 0, 0]},
+            {"name": "web", "kit": "laptop"},
+            {"name": "tag", "shape": "box", "parent": "web fans"},
+            {"name": "odd", "kit": "toaster", "shape": "sphere"}
+        ], "links": [{"from": "web", "to": "db", "flow": true}] }))
+        .unwrap();
+        let o = s["objects"].as_array().unwrap();
+        let names: Vec<&str> = o.iter().filter_map(|x| x["name"].as_str()).collect();
+        assert!(names.contains(&"Web fans") && names.contains(&"db bands"));
+        assert!(!names.iter().any(|n| n.ends_with("lid")), "a kit whose name is taken is left out whole");
+        assert_eq!(o.iter().find(|x| x["name"] == "tag").unwrap()["parent"], "web fans", "shapes can belong to a kit's part");
+        assert_eq!(o.iter().find(|x| x["name"] == "odd").unwrap()["shape"], "sphere", "an unknown kit is a plain shape");
+        assert_eq!(o[0]["label"], "Server");
+        assert_eq!(o[1]["detail"], true);
+        assert_eq!(s["links"].as_array().unwrap().len(), 1);
+        let said = summary(&s);
+        assert!(said.starts_with("Web (parts: Web front, Web drives"), "{said}");
+        assert!(said.contains("; tag; odd"), "{said}");
+    }
+
+    /// `PIXIE_SCENE_OUT=/path.json cargo test -p pixie-desktop write_preview_scene -- --ignored`
+    /// writes a cleaned scene of kits, for the browser preview (`?preview=scene3d&scene=/@fs/path.json`).
+    #[test]
+    #[ignore]
+    fn write_preview_scene() {
+        let Ok(path) = std::env::var("PIXIE_SCENE_OUT") else { return };
+        let input: Value = match std::env::var("PIXIE_SCENE_IN") {
+            Ok(f) => serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap(),
+            Err(_) => json!({ "title": "How a website is served", "objects": [
+                {"name": "you", "kit": "person", "at": [-6, 0, 1], "label": "You"},
+                {"name": "laptop", "kit": "laptop", "at": [-4.2, 0, 1]},
+                {"name": "internet", "kit": "cloud", "at": [-1.5, 0.6, 0], "label": "Internet"},
+                {"name": "firewall", "kit": "firewall", "at": [1, 0, 0]},
+                {"name": "balancer", "kit": "load_balancer", "at": [3.3, 0, 0]},
+                {"name": "web", "kit": "server_rack", "count": 5, "at": [5.8, 0, -1.4], "label": "Web servers"},
+                {"name": "db", "kit": "database", "at": [8.3, 0, 0.6]}
+            ], "links": [
+                {"from": "laptop", "to": "internet", "label": "HTTPS", "flow": true},
+                {"from": "internet", "to": "firewall", "flow": true},
+                {"from": "firewall", "to": "balancer", "flow": true},
+                {"from": "balancer", "to": "web", "flow": true},
+                {"from": "web", "to": "db", "label": "SQL", "flow": true}
+            ] }),
+        };
+        std::fs::write(path, serde_json::to_string(&sanitize(&input).unwrap()).unwrap()).unwrap();
+    }
+
+    #[test]
     fn parents_copies_and_motion_stay_within_bounds() {
         let many: Vec<Value> = (0..500).map(|i| json!([i, 0, 0])).collect();
         let s = sanitize(&json!({ "objects": [
@@ -404,7 +508,9 @@ mod tests {
             {"name": "earth", "shape": "sphere", "parent": "Sun", "motion": {"orbit": {"around": "sun", "period": 0.1}, "bob": {"height": 99}}},
             {"name": "moon", "shape": "sphere", "parent": "mars", "motion": {"orbit": {"around": [1, 2, 3]}}},
             {"name": "atoms", "shape": "sphere", "copies": many.clone()},
-            {"name": "more", "shape": "sphere", "copies": many}
+            {"name": "more", "shape": "sphere", "copies": many.clone()},
+            {"name": "again", "shape": "sphere", "copies": many.clone()},
+            {"name": "last", "shape": "sphere", "copies": many}
         ] }))
         .unwrap();
         let o = s["objects"].as_array().unwrap();
@@ -415,6 +521,7 @@ mod tests {
         assert_eq!(o[2]["parent"], "", "a parent that doesn't exist (or comes later) is dropped");
         assert_eq!(o[2]["motion"]["orbit"]["around"], json!([1.0, 2.0, 3.0]));
         assert_eq!(o[3]["copies"].as_array().unwrap().len(), 400);
-        assert_eq!(o[4]["copies"].as_array().unwrap().len(), 200, "600 copies in all");
+        assert_eq!(o[4]["copies"].as_array().unwrap().len(), 400, "400 copies of one object at most");
+        assert_eq!(o[6]["copies"].as_array().unwrap().len(), 300, "1500 copies in all");
     }
 }

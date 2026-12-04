@@ -1,0 +1,12 @@
+PIXIE COLOURS
+
+Pixie is black and white, drawn in pixels. These are the colours of the app and the website.
+
+Black      #000000   rgb(0, 0, 0)         The app's background
+Night      #090909   rgb(9, 9, 9)         The website at night
+Surface    #080808   rgb(8, 8, 8)         Panels in the app
+Charcoal   #404040   rgb(64, 64, 64)      Borders and shadows
+Mid        #A0A0A0   rgb(160, 160, 160)   Secondary text
+Silver     #E5E5E5   rgb(229, 229, 229)   Soft highlights
+Paper      #F0F0E9   rgb(240, 240, 233)   The website by day
+White      #FFFFFF   rgb(255, 255, 255)   The mark, text and outlines

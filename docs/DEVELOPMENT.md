@@ -84,10 +84,17 @@ pair is made once with `npx tauri signer generate`; the public key is in `tauri.
 work but carry no update packages. Keep the private key safe: losing it means installed copies
 can't verify new versions.
 
-The website lives in `site/`: Home (with the interactive demo), Features, Download, Docs and
-Changelog, sharing `site/assets/site.css` and `site/assets/site.js`. `npm run site` builds it into
+The website lives in `site/`: Home (with the interactive demo), Features, Download, Docs,
+Changelog and the Press kit, sharing `site/assets/site.css` and `site/assets/site.js`. `npm run site` builds it into
 `_site/` with `scripts/build-site.sh` and serves it on http://localhost:8000; `pages.yml` deploys the
 same build (Settings → Pages → Source: GitHub Actions).
+
+The press kit (`site/press.html`) is put together by the same build: it copies the logos, faces,
+app icon, animated logos, screenshots, fonts and `resources/press/*.txt` into `_site/press/`
+(every file named `pixie-*`) and zips them as `press/pixie-press-kit.zip`. The wordmark
+("Pixie" in Press Start 2P), the lockup (mark and name) and every PNG logo come from
+`node scripts/press-kit.mjs` (needs Google Chrome), which writes `resources/icons/brand/wordmark-*.svg`,
+`lockup-*.svg` and `resources/press/png/`; run it again after changing a logo and commit the result.
 
 The pictures of Pixie at work (`site/shots/buddy.png`, `ask.png`, `do.png`, also used in the README)
 are drawn by Pixie's real overlay over stand-in desktops in `scripts/shots/scenes.html`: start the

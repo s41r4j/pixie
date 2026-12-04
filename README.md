@@ -115,6 +115,7 @@ included. No telemetry: nothing leaves your Mac.
 | "Draw how OAuth works" | An Excalidraw canvas with the diagram; edit it, keep it, export it |
 | "Chart these numbers" / "Make a mind map of the launch" | A bar, line or pie chart, or a mind map, laid out on the canvas |
 | "Show me how a heart pumps, in 3D" (Experimental) | A 3D model that turns to each part as Pixie names it |
+| "Show me how a website reaches its database, in 3D" (Experimental) | Ready-made laptops, firewalls, server racks and databases joined by moving traffic |
 | "Make me a one-page PDF about tea" | A background agent; hover the notch → Agents to watch its plan |
 | "Remember that my manager is Priya" | A long-term note; "forget…" removes it |
 | "Talk slower and use the Emma voice" | Changes its own settings at once |
@@ -173,6 +174,12 @@ Pixie stands on open-source work. Thank you to:
 
 Every package Pixie ships with, and its licence: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 (also in the app: Settings → About → Open-source licences).
+
+## Press
+
+Writing about Pixie or making a video? The [press kit](https://pixie.s41r4j.in/press.html) has the
+logos (SVG and PNG), the app icon, screenshots, colours, fonts and a short description, file by file
+or in one ZIP.
 
 ## Licence
 

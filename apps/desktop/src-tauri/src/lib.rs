@@ -38,6 +38,7 @@ mod overlay;
 mod panel;
 mod permissions;
 mod resources;
+mod kits;
 mod scene3d;
 mod screen;
 mod session;
