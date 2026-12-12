@@ -1,6 +1,6 @@
 // Settings → Models, Usage, Coding.
 import { useEffect, useState } from "react";
-import { api, MACHINE, type OpencodeStatus, type Settings, type SettingsView, type UsageSummary } from "../lib/bridge";
+import { api, MACHINE, type OpencodeStatus, type Preset, type Settings, type SettingsView, type UsageSummary } from "../lib/bridge";
 import { Glyph } from "../components/Mark";
 
 type Save = (patch: Partial<Settings>) => Promise<void>;
@@ -21,9 +21,20 @@ function ctx(n: number | null) {
   return n >= 1e6 ? `${(n / 1e6).toFixed(n % 1e6 ? 1 : 0)}M` : `${Math.round(n / 1e3)}k`;
 }
 
-function ProviderPane({ p, view, save, active }: { p: (typeof PROVIDERS)[number]; view: SettingsView; save: Save; active: boolean }) {
+type PaneProvider = { id: string; name: string; keyField?: "anthropic_key" | "openai_key" | "deepseek_key"; placeholder: string; keys: string; local?: boolean; custom?: boolean };
+
+/** The saved (masked) key of a provider: one of the three built-in fields, or the ready-made map. */
+function savedKey(s: Settings, p: PaneProvider): string {
+  return p.keyField ? s[p.keyField] : (s.extra_keys?.[p.id] ?? "");
+}
+function keyPatch(p: PaneProvider, key: string): Partial<Settings> {
+  return p.keyField ? ({ [p.keyField]: key } as Partial<Settings>) : { extra_keys: { [p.id]: key } };
+}
+
+function ProviderPane({ p, view, save, active }: { p: PaneProvider; view: SettingsView; save: Save; active: boolean }) {
   const s = view.settings;
-  const [key, setKey] = useState(s[p.keyField]);
+  const [key, setKey] = useState(savedKey(s, p));
+  const [url, setUrl] = useState(s.custom_url ?? "");
   const [models, setModels] = useState<Model[]>([]);
   const [state, setState] = useState<"loading" | "ok" | "nokey" | "error">("loading");
   const [err, setErr] = useState("");
@@ -48,11 +59,21 @@ function ProviderPane({ p, view, save, active }: { p: (typeof PROVIDERS)[number]
       });
   };
   useEffect(() => {
-    setKey(s[p.keyField]);
+    setKey(savedKey(s, p));
     load();
   }, [p.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setChoice = (k: "fast" | "deep", v: string) => save({ models: { ...(s.models ?? {}), [p.id]: { ...choice, [k]: choice[k] === v ? "" : v } } });
+  // A ready-made provider has no default model: the first time, the newest one in its list answers
+  // for both talk and agents (change it below).
+  const useProvider = () => {
+    const first = models[0]?.id;
+    if (!p.keyField && !choice.fast && !choice.deep && first) {
+      save({ provider: p.id, models: { ...(s.models ?? {}), [p.id]: { fast: first, deep: first } } });
+    } else {
+      save({ provider: p.id });
+    }
+  };
   const fb = `${p.id}:`;
   const setFallback = (id: string) => save({ fallback: s.fallback === fb + id ? "" : fb + id });
   const sameName = (m: Model) => !m.name || m.name.toLowerCase().replace(/[\s._]/g, "-") === m.id.toLowerCase();
@@ -65,20 +86,28 @@ function ProviderPane({ p, view, save, active }: { p: (typeof PROVIDERS)[number]
   return (
     <div className="ppane">
       <div className="ppane__key">
+        {p.custom && (
+          <label className="field">
+            <span>
+              Address <span className="muted">· the server's OpenAI-style base address, ending in /v1</span>
+            </span>
+            <input type="text" placeholder="https://llm.example.com/v1" value={url} onChange={(e) => setUrl(e.target.value)} onBlur={() => url !== s.custom_url && save({ custom_url: url.trim() }).then(load)} />
+          </label>
+        )}
         <label className="field">
           <span>
-            {p.name} API key <span className="muted">· from {p.keys}</span>
+            {p.name} API key <span className="muted">· {p.local ? "not needed for a server on this computer" : `from ${p.keys}`}</span>
           </span>
           <input
             type="password"
-            placeholder={p.placeholder}
+            placeholder={p.local ? "(optional)" : p.placeholder}
             value={key}
             onChange={(e) => setKey(e.target.value)}
-            onBlur={() => key !== s[p.keyField] && save({ [p.keyField]: key } as Partial<Settings>).then(load)}
+            onBlur={() => key !== savedKey(s, p) && save(keyPatch(p, key)).then(load)}
           />
         </label>
         <div className="row-actions">
-          <button data-tip={active ? `${p.name} is answering now` : `Make ${p.name} answer from now on`} className={`btn ${active ? "btn--primary" : ""}`} disabled={state !== "ok" || active} onClick={() => save({ provider: p.id })}>
+          <button data-tip={active ? `${p.name} is answering now` : `Make ${p.name} answer from now on`} className={`btn ${active ? "btn--primary" : ""}`} disabled={state !== "ok" || active} onClick={() => useProvider()}>
             {active ? "■ In use" : `Use ${p.name}`}
           </button>
           {active && (
@@ -262,19 +291,131 @@ function LocalPane({ view, save, active }: { view: SettingsView; save: Save; act
 
 const DEFAULT_LOCAL = "opencode/deepseek-v4.1-flash-free";
 
+const HARNESSES = [
+  { id: "harness-claude", agent: "claude", name: "Claude Code", by: "Anthropic", note: "Streams as it writes, so speech starts at once. Reads the screen through its look tool." },
+  { id: "harness-codex", agent: "codex", name: "Codex CLI", by: "OpenAI", note: "Sends each message whole, so speech starts a little later. Can't see screenshots." },
+] as const;
+
+/** Settings → Models → Coding agents: use Claude Code or Codex, already signed in on this computer, as the model. */
+function HarnessPane({ view, save, detected }: { view: SettingsView; save: Save; detected: string }) {
+  const [st, setSt] = useState<Awaited<ReturnType<typeof api.codersStatus>> | null>(null);
+  useEffect(() => {
+    api.codersStatus().then(setSt).catch(() => {});
+  }, []);
+  const s = view.settings;
+  const [acp, setAcp] = useState<Awaited<ReturnType<typeof api.acpAgents>>>([]);
+  const [draft, setDraft] = useState({ name: "", command: "", args: "" });
+  const loadAcp = () => api.acpAgents().then(setAcp).catch(() => {});
+  useEffect(() => {
+    loadAcp();
+  }, []);
+  const addAcp = async () => {
+    if (!draft.name.trim() || !draft.command.trim()) return;
+    await api.acpAgentSet("", draft.name, draft.command, draft.args).catch(() => {});
+    setDraft({ name: "", command: "", args: "" });
+    loadAcp();
+  };
+  return (
+    <div className="stack-gap">
+      <p className="muted small">
+        No API key needed: Pixie starts the program on this computer for each answer and uses its own sign-in and plan. Pixie's tools (pointing, drawing, jobs) still work. It is slower to start than an API model, and the program's own usage limits apply.
+      </p>
+      <div className="agent-cards">
+        {HARNESSES.map((h) => {
+          const a = st?.agents.find((x) => x.id === h.agent);
+          const on = detected === h.id;
+          const choice = s.models?.[h.id] ?? { fast: "", deep: "" };
+          const setModel = (k: "fast" | "deep", v: string) => save({ models: { ...(s.models ?? {}), [h.id]: { ...choice, [k]: v.trim() } } });
+          return (
+            <div key={h.id} className={`acard ${on ? "acard--on" : ""} ${a?.installed ? "" : "acard--missing"}`}>
+              <div className="acard__top"><Glyph name="terminal" size={16} /><b>{h.name}</b></div>
+              <span className="acard__by">by {h.by}</span>
+              <span className="acard__state">{a?.installed ? `■ ${a.version || "installed"}` : "not installed"}</span>
+              <p className="muted small">{h.note}</p>
+              {a?.installed && (
+                <>
+                  <label className="field">
+                    <span>Talk model <span className="muted">· blank = its default</span></span>
+                    <input type="text" defaultValue={choice.fast} placeholder="e.g. sonnet" onBlur={(e) => e.target.value.trim() !== choice.fast && setModel("fast", e.target.value)} />
+                  </label>
+                  <label className="field">
+                    <span>Agent model <span className="muted">· blank = its default</span></span>
+                    <input type="text" defaultValue={choice.deep} placeholder="e.g. opus" onBlur={(e) => e.target.value.trim() !== choice.deep && setModel("deep", e.target.value)} />
+                  </label>
+                  <button className={`btn ${on ? "btn--primary" : ""}`} disabled={on} onClick={() => save({ provider: h.id })}>
+                    {on ? "■ In use" : `Use ${h.name}`}
+                  </button>
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <h4 className="subhead">Other agents (ACP)</h4>
+      <p className="muted small">
+        Agents that speak the Agent Client Protocol, started from their own program. Pixie also lets its helper hand them a task: they can read, search and edit files, but never run commands.
+      </p>
+      <div className="agent-cards">
+        {acp.map((a) => {
+          const id = `acp-${a.id}`;
+          const on = detected === id;
+          const choice = s.models?.[id] ?? { fast: "", deep: "" };
+          return (
+            <div key={id} className={`acard ${on ? "acard--on" : ""} ${a.installed ? "" : "acard--missing"}`}>
+              <div className="acard__top"><Glyph name="terminal" size={16} /><b>{a.name}</b></div>
+              <span className="acard__by">{a.command} {a.args.join(" ")}</span>
+              <span className="acard__state">{a.installed ? "■ found" : "not found"}</span>
+              {a.installed && (
+                <>
+                  <label className="field">
+                    <span>Model <span className="muted">· blank = its default</span></span>
+                    <input type="text" defaultValue={choice.deep} placeholder="its own model id" onBlur={(e) => e.target.value.trim() !== choice.deep && save({ models: { ...(s.models ?? {}), [id]: { fast: e.target.value.trim(), deep: e.target.value.trim() } } })} />
+                  </label>
+                  <button className={`btn ${on ? "btn--primary" : ""}`} disabled={on} onClick={() => save({ provider: id })}>
+                    {on ? "■ In use" : `Use ${a.name}`}
+                  </button>
+                </>
+              )}
+              {a.custom && (
+                <button className="btn" onClick={() => api.acpAgentSet(a.id, a.name, "", "").then(loadAcp)}>Remove</button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="row-gap">
+        <input type="text" placeholder="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+        <input type="text" placeholder="Program (name or full path)" value={draft.command} onChange={(e) => setDraft({ ...draft, command: e.target.value })} />
+        <input type="text" placeholder="Arguments, e.g. acp" value={draft.args} onChange={(e) => setDraft({ ...draft, args: e.target.value })} />
+        <button className="btn" disabled={!draft.name.trim() || !draft.command.trim()} onClick={addAcp}>Add agent</button>
+      </div>
+    </div>
+  );
+}
+
 export function ModelsPanel({ view, onSaved }: { view: SettingsView | null; onSaved: (v: SettingsView) => void }) {
   const detected = view?.active ?? "";
   const [open, setOpen] = useState(detected || "claude");
+  const [presets, setPresets] = useState<Preset[]>([]);
+  const [more, setMore] = useState("");
+  useEffect(() => {
+    api.presets().then(setPresets).catch(console.error);
+  }, []);
   if (!view) return null;
   const save: Save = (patch) => api.setSettings(patch).then(onSaved);
   const eff = view.effective?.[detected] ?? { fast: "", deep: "" };
-  const p = PROVIDERS.find((x) => x.id === open) ?? PROVIDERS[0];
+  const builtIn = PROVIDERS.find((x) => x.id === open);
+  const p = builtIn ?? PROVIDERS[0];
+  const onMore = open === "more" || (!builtIn && open !== "opencode" && open !== "harness");
+  const pick = presets.find((x) => x.id === (more || (presets.some((r) => r.id === detected) ? detected : presets[0]?.id)));
+  const picked: PaneProvider | null = pick ? { id: pick.id, name: pick.name, placeholder: "paste the key", keys: pick.keys, local: pick.local, custom: pick.custom } : null;
+  const moreState = (x: Preset) => (detected === x.id ? "■ in use" : view.settings.extra_keys?.[x.id] ? "key set" : x.local ? "local" : "no key");
   return (
     <div className="stack-gap stack-gap--wide">
       <div className="now now--4" data-sid="models_now">
         <div className="now__cell">
           <span>answering with</span>
-          <b>{detected === "opencode" ? "opencode" : (PROVIDERS.find((x) => x.id === detected)?.name ?? "nothing yet")}</b>
+          <b>{detected === "opencode" ? "opencode" : (PROVIDERS.find((x) => x.id === detected)?.name ?? presets.find((x) => x.id === detected)?.name ?? HARNESSES.find((x) => x.id === detected)?.name ?? (detected.startsWith("acp-") ? detected.slice(4) : "nothing yet"))}</b>
         </div>
         <div className="now__cell" title="Answers when you hold the talk keys. Not the speaking voice: that's Settings → Voice.">
           <span>talk model</span>
@@ -319,12 +460,43 @@ export function ModelsPanel({ view, onSaved }: { view: SettingsView | null; onSa
             <span>{detected === x.id ? "■ in use" : view.settings[x.keyField] ? "key set" : "no key"}</span>
           </button>
         ))}
+        <button data-tip="OpenRouter, NVIDIA, Qwen, Gemini, Groq, Ollama and more" role="tab" aria-selected={onMore} className={`ptab ${onMore ? "ptab--on" : ""}`} onClick={() => setOpen("more")}>
+          <b>More providers</b>
+          <span>{presets.some((x) => x.id === detected) ? "■ in use" : `${presets.length} to choose from`}</span>
+        </button>
+        <button data-tip="Claude Code or Codex on this computer, with their own sign-in" role="tab" aria-selected={open === "harness"} className={`ptab ${open === "harness" ? "ptab--on" : ""}`} onClick={() => setOpen("harness")}>
+          <b>Coding agents</b>
+          <span>{HARNESSES.some((x) => x.id === detected) || detected.startsWith("acp-") ? "■ in use" : "no key needed"}</span>
+        </button>
         <button data-tip="opencode on this computer: free models, no API key" role="tab" aria-selected={open === "opencode"} className={`ptab ${open === "opencode" ? "ptab--on" : ""}`} onClick={() => setOpen("opencode")}>
           <b>On this {MACHINE}</b>
           <span>{detected === "opencode" ? "■ in use" : "opencode · free"}</span>
         </button>
       </div>
-      {open === "opencode" ? <LocalPane view={view} save={save} active={detected === "opencode"} /> : <ProviderPane key={p.id} p={p} view={view} save={save} active={detected === p.id} />}
+      {open === "harness" ? (
+        <HarnessPane view={view} save={save} detected={detected} />
+      ) : open === "opencode" ? (
+        <LocalPane view={view} save={save} active={detected === "opencode"} />
+      ) : onMore ? (
+        <>
+          <div className="ptabs" role="tablist" aria-label="More providers">
+            {presets.map((x) => (
+              <button key={x.id} role="tab" aria-selected={picked?.id === x.id} data-tip={x.hint} className={`ptab ${picked?.id === x.id ? "ptab--on" : ""}`} onClick={() => setMore(x.id)}>
+                <b>{x.name}</b>
+                <span>{moreState(x)}</span>
+              </button>
+            ))}
+          </div>
+          {picked && (
+            <>
+              <p className="muted small">{pick?.hint}</p>
+              <ProviderPane key={picked.id} p={picked} view={view} save={save} active={detected === picked.id} />
+            </>
+          )}
+        </>
+      ) : (
+        <ProviderPane key={p.id} p={p} view={view} save={save} active={detected === p.id} />
+      )}
       <p className="muted small">
         Lists come live from each provider, newest first. Prices are USD per million tokens (input / output) from the public price list. Pick <b>T</b> for the talk model (what answers when you hold the talk keys; the speaking voice itself is in Settings → Voice) and <b>A</b> for background and live agents; unpicked means the provider's default, marked "in use". <b>F</b> is one fallback model, from any provider with a key, used only when the main one fails before answering. Some ids are the provider's own aliases for its newest model (DeepSeek's <code>deepseek-flash</code> is V4.1-Flash today); the official name is shown next to them.
       </p>
@@ -590,6 +762,26 @@ export function CodingPanel({ view, onSaved }: { view: SettingsView | null; onSa
         })}
       </div>
       {st?.t3code && <p className="muted small">T3 Code is installed: it drives these same agents, so its setup carries over.</p>}
+
+      <h3 className="sub" data-sid="share_context">Shared context</h3>
+      <ul className="rows">
+        <li className="row" data-sid="share_context_row">
+          <div className="row__text">
+            <div className="row__label">Share context with coding agents</div>
+            <div className="row__why">Keeps read-only copies of today's chat, what Pixie remembers and recent jobs in <b>~/.pixie</b>, so Codex, Claude Code and opencode can read them when you hand them a task. Keys and settings are never copied. Turning it off deletes the folder.</div>
+          </div>
+          <div className="row__control">
+            {(() => {
+              const on = view.settings.share_context ?? true;
+              return (
+                <button role="switch" aria-checked={on} aria-label="Share context with coding agents" data-tip={`Share context: ${on ? "on" : "off"}. Click to turn it ${on ? "off" : "on"}.`} className={`switch ${on ? "switch--on" : ""}`} onClick={() => api.setSettings({ share_context: !on }).then(onSaved)}>
+                  <i />
+                </button>
+              );
+            })()}
+          </div>
+        </li>
+      </ul>
 
       <h3 className="sub" data-sid="coding_limits">Usage left on your plans</h3>
       <p className="muted small">

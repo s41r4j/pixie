@@ -42,6 +42,9 @@ impl ProviderKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderConfig {
     pub kind: ProviderKind,
+    /// A ready-made provider's id ("openrouter", "nvidia", …); empty for Claude, OpenAI and DeepSeek.
+    #[serde(default)]
+    pub name: String,
     pub base_url: String,
     pub api_key: String,
     /// Model for voice turns (fast) and jobs (deep).
@@ -50,9 +53,20 @@ pub struct ProviderConfig {
 }
 
 impl ProviderConfig {
+    /// The provider's id: "claude", "openai", "deepseek", or a ready-made provider's id.
+    pub fn id(&self) -> &str {
+        if self.name.is_empty() { self.kind.id() } else { &self.name }
+    }
+
+    /// A ready-made provider (see [`crate::presets`]): OpenAI's dialect at its own address.
+    pub fn preset(id: &str, base_url: &str, api_key: String, fast: &str, deep: &str) -> Self {
+        Self { kind: ProviderKind::OpenAi, name: id.into(), base_url: base_url.trim_end_matches('/').into(), api_key, fast_model: fast.into(), deep_model: deep.into() }
+    }
+
     pub fn claude(api_key: String) -> Self {
         Self {
             kind: ProviderKind::Claude,
+            name: String::new(),
             base_url: "https://api.anthropic.com".into(),
             api_key,
             fast_model: "claude-opus-5-5".into(),
@@ -63,6 +77,7 @@ impl ProviderConfig {
     pub fn openai(api_key: String) -> Self {
         Self {
             kind: ProviderKind::OpenAi,
+            name: String::new(),
             base_url: "https://api.openai.com/v1".into(),
             api_key,
             // Defaults; pick exact models in Settings → Models.
@@ -74,6 +89,7 @@ impl ProviderConfig {
     pub fn deepseek(api_key: String) -> Self {
         Self {
             kind: ProviderKind::DeepSeek,
+            name: String::new(),
             base_url: "https://api.deepseek.com/anthropic".into(),
             api_key,
             fast_model: "deepseek-flash".into(),

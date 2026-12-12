@@ -80,6 +80,7 @@ fn save(list: &[u32]) {
 #[cfg(unix)]
 fn alive(pgid: u32) -> bool {
     // Signal 0 checks the group exists without touching it.
+    // SAFETY: `kill` takes plain integers; a negative pid addresses a process group, and signal 0 or SIGTERM can't corrupt memory. The worst a stale id does is signal nothing.
     unsafe { libc::kill(-(pgid as i32), 0) == 0 }
 }
 
@@ -91,6 +92,7 @@ fn alive(_pid: u32) -> bool {
 #[cfg(unix)]
 fn kill_group(pgid: u32) {
     if pgid > 1 {
+        // SAFETY: `kill` takes plain integers; a negative pid addresses a process group, and signal 0 or SIGTERM can't corrupt memory. The worst a stale id does is signal nothing.
         unsafe {
             libc::kill(-(pgid as i32), libc::SIGTERM);
         }

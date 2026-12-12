@@ -42,29 +42,31 @@ struct Server {
 /// (takes images, free, variants)
 type Caps = (bool, bool, Vec<String>);
 
-struct Turn {
-    ctx: ToolCtx,
-    allowed: Vec<String>,
-    events: tokio::sync::mpsc::UnboundedSender<AgentEvent>,
+pub(crate) struct Turn {
+    pub(crate) ctx: ToolCtx,
+    pub(crate) allowed: Vec<String>,
+    pub(crate) events: tokio::sync::mpsc::UnboundedSender<AgentEvent>,
 }
 
 #[derive(Default)]
-struct Shared {
+pub(crate) struct Shared {
     server: tokio::sync::Mutex<Option<Server>>,
     /// The MCP endpoint: (port, token), started once.
     mcp: OnceLock<(u16, String)>,
-    turns: Mutex<HashMap<String, Turn>>,
+    pub(crate) turns: Mutex<HashMap<String, Turn>>,
+    /// Per-turn bearer tokens of other agents (Claude Code, Codex): token → the turn's key in `turns`.
+    pub(crate) tokens: Mutex<HashMap<String, String>>,
     last_used: Mutex<Option<Instant>>,
     /// Model id → what it can do, from the server's model list.
     models: Mutex<HashMap<String, Caps>>,
 }
 
-fn shared() -> &'static Shared {
+pub(crate) fn shared() -> &'static Shared {
     static S: OnceLock<Shared> = OnceLock::new();
     S.get_or_init(Shared::default)
 }
 
-fn app_handle() -> &'static OnceLock<AppHandle> {
+pub(crate) fn app_handle() -> &'static OnceLock<AppHandle> {
     static A: OnceLock<AppHandle> = OnceLock::new();
     &A
 }
@@ -97,7 +99,7 @@ pub fn on_quit() {
 pub fn init(app: &AppHandle) {
     let _ = app_handle().set(app.clone());
     kill_leftover(&app.state::<AppState>().data_dir.join("opencode"));
-    if selected(app) {
+    if selected(app) || crate::harness::selected(app).is_some() || crate::acp::selected(app).is_some() {
         // The provider was made before the app handle existed; now its label knows the model.
         app.state::<AppState>().reload_provider();
     }
@@ -148,7 +150,7 @@ fn split_model(m: &str) -> (String, String) {
     }
 }
 
-fn touch() {
+pub(crate) fn touch() {
     *shared().last_used.lock_ok() = Some(Instant::now());
 }
 
@@ -164,7 +166,7 @@ pub fn warm(app: &AppHandle) {
     }
 }
 
-fn random_hex(n: usize) -> String {
+pub(crate) fn random_hex(n: usize) -> String {
     (0..n).map(|_| format!("{:02x}", rand::random::<u8>())).collect()
 }
 
@@ -375,7 +377,7 @@ fn all_tools(app: &AppHandle) -> Vec<ToolDef> {
     out
 }
 
-async fn mcp_endpoint(app: &AppHandle) -> Result<(u16, String), String> {
+pub(crate) async fn mcp_endpoint(app: &AppHandle) -> Result<(u16, String), String> {
     if let Some(e) = shared().mcp.get() {
         return Ok(e.clone());
     }
@@ -429,11 +431,14 @@ async fn serve_conn(app: AppHandle, sock: tokio::net::TcpStream, token: String) 
         }
         let mut body = vec![0u8; len.min(8 << 20)];
         r.read_exact(&mut body).await?;
-        let (status, out) = if auth != format!("Bearer {token}") {
+        // Pixie's own token (opencode names the turn in each call), or a turn's own token
+        // (Claude Code, Codex), which names the turn.
+        let turn_key = auth.strip_prefix("Bearer ").and_then(|t| shared().tokens.lock_ok().get(t).cloned());
+        let (status, out) = if auth != format!("Bearer {token}") && turn_key.is_none() {
             ("401 Unauthorized", None)
         } else if method == "POST" {
             match serde_json::from_slice::<Value>(&body) {
-                Ok(v) => match rpc(&app, v).await {
+                Ok(v) => match rpc(&app, v, turn_key.as_deref()).await {
                     Some(resp) => ("200 OK", Some(resp)),
                     None => ("202 Accepted", None),
                 },
@@ -456,11 +461,11 @@ async fn serve_conn(app: AppHandle, sock: tokio::net::TcpStream, token: String) 
 }
 
 /// A JSON-RPC message (or batch) → the reply, None for notifications.
-async fn rpc(app: &AppHandle, v: Value) -> Option<Value> {
+async fn rpc(app: &AppHandle, v: Value, turn: Option<&str>) -> Option<Value> {
     if let Some(batch) = v.as_array() {
         let mut out = Vec::new();
         for m in batch {
-            if let Some(r) = Box::pin(rpc(app, m.clone())).await {
+            if let Some(r) = Box::pin(rpc(app, m.clone(), turn)).await {
                 out.push(r);
             }
         }
@@ -474,11 +479,12 @@ async fn rpc(app: &AppHandle, v: Value) -> Option<Value> {
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "pixie", "version": app.package_info().version.to_string() },
         })),
-        "ping" => Ok(json!({})),
+        // Claude Code asks what the server offers before it lists tools; an empty answer is fine.
+        "ping" | "server/discover" => Ok(json!({})),
         "tools/list" => Ok(json!({
             "tools": all_tools(app).into_iter().map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": t.input_schema })).collect::<Vec<_>>()
         })),
-        "tools/call" => Ok(tool_call(&v["params"]).await),
+        "tools/call" => Ok(tool_call(&v["params"], turn).await),
         m => Err(json!({ "code": -32601, "message": format!("unknown method {m}") })),
     };
     Some(match result {
@@ -487,10 +493,10 @@ async fn rpc(app: &AppHandle, v: Value) -> Option<Value> {
     })
 }
 
-async fn tool_call(params: &Value) -> Value {
+async fn tool_call(params: &Value, turn: Option<&str>) -> Value {
     let name = params["name"].as_str().unwrap_or("").to_string();
     let input = params.get("arguments").cloned().unwrap_or(json!({}));
-    let session = params["_meta"]["ai.opencode/sessionID"].as_str().unwrap_or("").to_string();
+    let session = turn.map(str::to_string).unwrap_or_else(|| params["_meta"]["ai.opencode/sessionID"].as_str().unwrap_or("").to_string());
     let found = {
         let turns = shared().turns.lock_ok();
         turns.get(&session).map(|t| (t.ctx.clone(), t.allowed.contains(&name), t.events.clone()))
@@ -525,7 +531,7 @@ fn quick_variant(model: &str) -> Option<String> {
 }
 
 /// Messages → the prompt text (earlier conversation first) and the attached images.
-fn flatten(messages: &[Message]) -> (String, Vec<Value>) {
+pub(crate) fn flatten(messages: &[Message]) -> (String, Vec<Value>) {
     let text_of = |m: &Message| {
         m.content
             .iter()
@@ -566,10 +572,10 @@ fn flatten(messages: &[Message]) -> (String, Vec<Value>) {
     (out, files)
 }
 
-fn record_usage(app: &AppHandle, model: &str, kind: &str, tokens: &Value) {
+pub(crate) fn record_usage(app: &AppHandle, provider: &str, model: &str, kind: &str, tokens: &Value) {
     let line = crate::usage::Line {
         ts: chrono::Utc::now().timestamp_millis(),
-        provider: "opencode".into(),
+        provider: provider.into(),
         model: model.into(),
         kind: kind.into(),
         input: tokens["input"].as_u64().unwrap_or(0),
@@ -726,7 +732,7 @@ async fn drive(
         }
     };
     if !usage.is_null() {
-        record_usage(app, model, kind, &usage);
+        record_usage(app, "opencode", model, kind, &usage);
     }
     outcome?;
     let final_text = texts.into_iter().rev().map(|(_, t)| t).find(|t| !t.trim().is_empty()).unwrap_or_default();
@@ -746,7 +752,11 @@ pub async fn run_agent(
     opts: &AgentOptions,
     on_event: &mut (dyn FnMut(AgentEvent) + Send),
 ) -> Result<AgentOutcome, LlmError> {
-    if selected(app) {
+    if let Some((agent, path)) = crate::acp::selected(app) {
+        crate::acp::run(app, &agent, &path, system, messages, tools, ctx, opts, on_event).await
+    } else if let Some(kind) = crate::harness::selected(app) {
+        crate::harness::run(app, kind, system, messages, tools, ctx, opts, on_event).await
+    } else if selected(app) {
         run(app, system, messages, tools, ctx, opts, on_event).await
     } else {
         pixie_tools::run(provider, system, messages, tools, ctx, opts, on_event).await

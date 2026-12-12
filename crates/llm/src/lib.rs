@@ -14,6 +14,7 @@ mod scripted;
 
 pub use anthropic::AnthropicProvider;
 pub use config::{ProviderConfig, ProviderKind};
+pub mod presets;
 pub use fallback::Fallback;
 pub use openai::OpenAiProvider;
 pub use repair::repair;
@@ -230,6 +231,21 @@ pub enum LlmError {
 }
 
 impl LlmError {
+    /// A sentence for the person using Pixie: what happened and what to do, with no status codes.
+    pub fn friendly(&self) -> String {
+        match self {
+            LlmError::NotConfigured => "No model key yet. Add one in Settings → AI.".into(),
+            LlmError::Network(_) => "Couldn't reach the model. Check the internet connection, then retry.".into(),
+            LlmError::Api { status: 401 | 403, .. } => "The model rejected the key. Check it in Settings → AI.".into(),
+            LlmError::Api { status: 402, .. } => "The model account is out of credit. Top it up, then retry.".into(),
+            LlmError::Api { status: 429, .. } => "The model is busy or the rate limit was hit. Wait a minute, then retry.".into(),
+            LlmError::Api { status, .. } if *status >= 500 => "The AI model is having an outage right now. Retry in a few minutes.".into(),
+            LlmError::Api { message, .. } => format!("The model service refused the request: {message}"),
+            LlmError::Decode(_) => "The model sent a reply Pixie couldn't read. Retry; if it keeps happening, report a problem.".into(),
+            LlmError::Cancelled => "Stopped.".into(),
+        }
+    }
+
     pub fn retryable(&self) -> bool {
         matches!(self, LlmError::Network(_)) || matches!(self, LlmError::Api { status, .. } if *status == 429 || *status >= 500)
     }
@@ -249,4 +265,19 @@ pub trait Provider: Send + Sync {
     }
     /// Stream one response. `on_event` sees deltas as they arrive.
     async fn complete(&self, req: &Request, on_event: OnEvent<'_>) -> Result<Response, LlmError>;
+}
+
+#[cfg(test)]
+mod friendly_tests {
+    use super::*;
+
+    #[test]
+    fn friendly_messages_hide_codes() {
+        assert!(LlmError::Api { status: 503, message: "x".into() }.friendly().contains("outage"));
+        assert!(LlmError::Api { status: 429, message: "x".into() }.friendly().contains("busy"));
+        assert!(LlmError::Api { status: 401, message: "x".into() }.friendly().contains("key"));
+        assert!(LlmError::Network("dns".into()).friendly().contains("internet"));
+        assert!(!LlmError::Network("dns error 11".into()).friendly().contains("dns"));
+        assert_eq!(LlmError::Cancelled.friendly(), "Stopped.");
+    }
 }

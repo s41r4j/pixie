@@ -293,6 +293,35 @@ pub fn job_answer(app: AppHandle, id: String, text: String) -> Result<(), String
     jobs::answer(&app, &id, &text)
 }
 
+/// The ready-made providers (Settings → Models → More).
+#[tauri::command]
+pub fn provider_presets() -> Value {
+    json!(pixie_llm::presets::PRESETS
+        .iter()
+        .map(|p| json!({ "id": p.id, "name": p.name, "hint": p.hint, "keys": p.keys, "local": p.local, "custom": p.id == "custom" }))
+        .collect::<Vec<_>>())
+}
+
+#[tauri::command]
+pub fn routines_list(state: State<'_, AppState>) -> Vec<crate::routines::Routine> {
+    crate::routines::list(&state.data_dir)
+}
+
+#[tauri::command]
+pub fn routine_enable(state: State<'_, AppState>, id: String, enabled: bool) -> Result<(), String> {
+    crate::routines::set_enabled(&state.data_dir, &id, enabled)
+}
+
+#[tauri::command]
+pub fn routine_remove(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    crate::routines::remove(&state.data_dir, &id)
+}
+
+#[tauri::command]
+pub fn job_retry(app: AppHandle, id: String) -> Result<(), String> {
+    jobs::retry(&app, &id)
+}
+
 #[tauri::command]
 pub fn job_cancel(app: AppHandle, id: String) {
     jobs::cancel(&app, &id);
@@ -390,6 +419,27 @@ fn mask(k: &str) -> String {
 pub fn settings_get(state: State<'_, AppState>) -> SettingsView {
     let settings = state.settings.lock_ok().clone();
     let cfg = crate::config::provider_config(&state.data_dir, &settings);
+    if let Some(kind) = crate::harness::kind_of(&settings.provider).filter(|k| crate::harness::binary(*k).is_some()) {
+        let m = settings.models.get(kind.id()).cloned().unwrap_or_default();
+        let mut effective = crate::config::effective_models(&state.data_dir, &settings);
+        effective.insert(kind.id().into(), m);
+        let p = state.provider();
+        return SettingsView {
+            provider: p.as_ref().map(|p| p.label()),
+            active: Some(kind.id().into()),
+            effective,
+            vision: json!({ "talk": p.as_ref().is_some_and(|p| p.sees_images_at(pixie_llm::Effort::Fast)), "agents": p.as_ref().is_some_and(|p| p.sees_images_at(pixie_llm::Effort::Deep)) }),
+            key_hint: String::new(),
+            settings: Settings {
+                deepseek_key: mask_if(&settings.deepseek_key),
+                anthropic_key: mask_if(&settings.anthropic_key),
+                openai_key: mask_if(&settings.openai_key),
+                google_client_secret: mask_if(&settings.google_client_secret),
+                extra_keys: mask_keys(&settings.extra_keys),
+                ..settings
+            },
+        };
+    }
     if settings.provider == "opencode" && crate::opencode::binary().is_some() {
         let m = settings.models.get("opencode").cloned().unwrap_or_default();
         let pick = |x: &str| if x.trim().is_empty() { crate::opencode::DEFAULT_MODEL.to_string() } else { x.to_string() };
@@ -408,13 +458,14 @@ pub fn settings_get(state: State<'_, AppState>) -> SettingsView {
                 anthropic_key: mask_if(&settings.anthropic_key),
                 openai_key: mask_if(&settings.openai_key),
                 google_client_secret: mask_if(&settings.google_client_secret),
+                extra_keys: mask_keys(&settings.extra_keys),
                 ..settings
             },
         };
     }
     SettingsView {
         provider: state.provider().map(|p| p.label()),
-        active: cfg.as_ref().map(|c| c.kind.id().to_string()),
+        active: cfg.as_ref().map(|c| c.id().to_string()),
         effective: crate::config::effective_models(&state.data_dir, &settings),
         vision: cfg.as_ref().map(|c| json!({ "talk": c.kind.sees_images(&c.fast_model), "agents": c.kind.sees_images(&c.deep_model) })).unwrap_or(Value::Null),
         key_hint: cfg.map(|c| mask(&c.api_key)).unwrap_or_default(),
@@ -423,9 +474,14 @@ pub fn settings_get(state: State<'_, AppState>) -> SettingsView {
             anthropic_key: mask_if(&settings.anthropic_key),
             openai_key: mask_if(&settings.openai_key),
             google_client_secret: mask_if(&settings.google_client_secret),
+            extra_keys: mask_keys(&settings.extra_keys),
             ..settings
         },
     }
+}
+
+fn mask_keys(m: &std::collections::BTreeMap<String, String>) -> std::collections::BTreeMap<String, String> {
+    m.iter().map(|(k, v)| (k.clone(), mask_if(v))).collect()
 }
 
 fn mask_if(k: &str) -> String {
@@ -453,6 +509,26 @@ pub fn settings_set(app: AppHandle, patch: Value) -> Result<SettingsView, String
                 if (k == "deepseek_key" || k == "anthropic_key" || k == "openai_key" || k == "google_client_secret") && v.as_str().map(|x| x.contains('•')).unwrap_or(false) {
                     continue;
                 }
+                // Keys of the ready-made providers merge one by one: a masked or missing entry keeps
+                // the saved key, an empty one removes it.
+                if k == "extra_keys" {
+                    let mut merged = s.extra_keys.clone();
+                    if let Some(m) = v.as_object() {
+                        for (id, key) in m {
+                            let key = key.as_str().unwrap_or("").trim();
+                            if key.contains('•') {
+                                continue;
+                            }
+                            if key.is_empty() {
+                                merged.remove(id);
+                            } else {
+                                merged.insert(id.clone(), key.to_string());
+                            }
+                        }
+                    }
+                    obj.insert(k.clone(), serde_json::to_value(merged).map_err(|e| e.to_string())?);
+                    continue;
+                }
                 obj.insert(k.clone(), v.clone());
             }
         }
@@ -465,6 +541,11 @@ pub fn settings_set(app: AppHandle, patch: Value) -> Result<SettingsView, String
         crate::hotkey::set_dictate_toggle(s.dictate_mode == "toggle");
     }
     state.reload_provider();
+    if state.settings.lock().map(|s| s.share_context).unwrap_or(true) {
+        crate::context::refresh(&app);
+    } else {
+        crate::context::remove();
+    }
     // Picked another screen for the notch: move the resting notch there now.
     if state.settings.lock().map(|s| s.notch_screen != notch_was).unwrap_or(false) && crate::panel::mode(&app) == crate::panel::PanelMode::Hidden {
         crate::panel::rest(&app);
@@ -511,6 +592,29 @@ pub fn usage_summary(app: AppHandle, days: Option<i64>, provider: Option<String>
     let mut v = crate::usage::summary_with(&lines, &settings, &f, chrono::Utc::now().timestamp_millis());
     v["prices_at"] = json!(crate::usage::catalog().lock().map(|c| c.fetched_at).unwrap_or(0));
     v
+}
+
+/// Agents that speak ACP: found on this computer, or added by hand.
+#[tauri::command]
+pub fn acp_agents(state: State<'_, AppState>) -> Vec<Value> {
+    let custom = state.settings.lock_ok().acp_agents.clone();
+    crate::acp::agents(&custom).into_iter().map(|(a, p)| json!({ "id": a.id, "name": a.name, "command": a.command, "args": a.args, "installed": p.is_some(), "custom": custom.iter().any(|c| c.id == a.id) })).collect()
+}
+
+/// Add (or replace) an agent by hand; an empty command removes it.
+#[tauri::command]
+pub fn acp_agent_set(state: State<'_, AppState>, id: String, name: String, command: String, args: String) -> Result<(), String> {
+    let id = crate::acp::slug(if id.trim().is_empty() { &name } else { &id });
+    if id.is_empty() {
+        return Err("Give the agent a name.".into());
+    }
+    let mut s = state.settings.lock_ok();
+    s.acp_agents.retain(|a| a.id != id);
+    if !command.trim().is_empty() {
+        s.acp_agents.push(crate::acp::AcpAgent { id, name: name.trim().to_string(), command: command.trim().to_string(), args: args.split_whitespace().map(String::from).collect() });
+    }
+    s.save(&state.data_dir);
+    Ok(())
 }
 
 #[tauri::command]
@@ -766,4 +870,10 @@ pub fn show_log(app: AppHandle) {
     let _ = std::process::Command::new("open").arg("-R").arg(&p).spawn();
     #[cfg(not(target_os = "macos"))]
     let _ = crate::heal::open_in("", &p.parent().map(|d| d.display().to_string()).unwrap_or_default());
+}
+
+/// Median and 90th percentile of each answer stage over the last turns (Settings → About).
+#[tauri::command]
+pub fn latency_report(state: State<'_, AppState>) -> serde_json::Value {
+    crate::latency::summary(&state.data_dir)
 }

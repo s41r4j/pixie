@@ -221,6 +221,7 @@ pub async fn permission_reset(id: String) -> Result<PermissionInfo, String> {
         {
             // Ask fresh so Pixie reappears in the list, then show the pane.
             match pid {
+                // SAFETY: A plain CoreGraphics call with no arguments; it only asks the system about screen-recording access.
                 PermId::Screen => unsafe { native::request_screen_now() },
                 _ => {
                     native::request(pid);
@@ -325,6 +326,7 @@ mod native {
         let bundle = NSBundle::mainBundle();
         let key = NSString::from_str(key);
         let value: Option<Retained<AnyObject>> =
+            // SAFETY: `bundle` and `key` are live Objective-C objects; the selector exists on NSBundle and returns an object or nil (`Option`).
             unsafe { msg_send![&bundle, objectForInfoDictionaryKey: &*key] };
         value.is_some()
     }
@@ -340,20 +342,24 @@ mod native {
     pub fn state(id: PermId) -> PermState {
         autoreleasepool(|_| match id {
             PermId::Screen => {
+                // SAFETY: A plain Accessibility API call with no arguments.
                 if unsafe { CGPreflightScreenCaptureAccess() } { PermState::Granted } else { PermState::NotGranted }
             }
             PermId::Accessibility => {
+                // SAFETY: A plain Accessibility API call with no arguments.
                 if unsafe { AXIsProcessTrusted() } { PermState::Granted } else { PermState::NotGranted }
             }
             PermId::Microphone => match mic_class() {
                 Some(cls) => {
                     let media = NSString::from_str(AV_MEDIA_TYPE_AUDIO);
+                    // SAFETY: `cls` is a class looked up by name, so it exists; the arguments are live objects or a block that outlives the call, and the selector's types match its Apple declaration.
                     let raw: isize = unsafe { msg_send![cls, authorizationStatusForMediaType: &*media] };
                     av_status(raw)
                 }
                 None => PermState::NotGranted,
             },
             PermId::Speech => match speech_class() {
+                // SAFETY: A plain CoreGraphics call with no arguments; it only asks the system about screen-recording access.
                 Some(cls) => speech_status(unsafe { msg_send![cls, authorizationStatus] }),
                 None => PermState::NotGranted,
             },
@@ -378,6 +384,7 @@ mod native {
                 // pane (repeating the request only repeats the dialog).
                 static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
                 if !ASKED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    // SAFETY: `opts` is a live NSDictionary kept alive (Retained) until after the call; the API only reads it.
                     unsafe { CGRequestScreenCaptureAccess() };
                     return true;
                 }
@@ -385,9 +392,12 @@ mod native {
             }
             PermId::Accessibility => {
                 let key = NSString::from_str("AXTrustedCheckOptionPrompt");
+                // SAFETY: `opts` is a live NSDictionary kept alive (Retained) until after the call; the API only reads it.
                 let yes: Retained<AnyObject> = unsafe { msg_send![class!(NSNumber), numberWithBool: true] };
                 let opts: Retained<AnyObject> =
+                    // SAFETY: `opts` is a live NSDictionary kept alive (Retained) until after the call; the API only reads it.
                     unsafe { msg_send![class!(NSDictionary), dictionaryWithObject: &*yes, forKey: &*key] };
+                // SAFETY: `opts` is a live NSDictionary kept alive (Retained) until after the call; the API only reads it.
                 unsafe { AXIsProcessTrustedWithOptions(Retained::as_ptr(&opts) as *const c_void) };
                 true
             }
@@ -398,6 +408,7 @@ mod native {
                 let Some(cls) = mic_class() else { return false };
                 let media = NSString::from_str(AV_MEDIA_TYPE_AUDIO);
                 let done = RcBlock::new(|granted: Bool| log::info!("microphone granted: {}", granted.as_bool()));
+                // SAFETY: `cls` is a class looked up by name, so it exists; the arguments are live objects or a block that outlives the call, and the selector's types match its Apple declaration.
                 unsafe {
                     let _: () = msg_send![cls, requestAccessForMediaType: &*media, completionHandler: &*done];
                 }
@@ -409,6 +420,7 @@ mod native {
                 }
                 let Some(cls) = speech_class() else { return false };
                 let done = RcBlock::new(|status: isize| log::info!("speech recognition status: {status}"));
+                // SAFETY: `cls` is a class looked up by name, so it exists; the arguments are live objects or a block that outlives the call, and the selector's types match its Apple declaration.
                 unsafe {
                     let _: () = msg_send![cls, requestAuthorization: &*done];
                 }

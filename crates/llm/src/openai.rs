@@ -127,7 +127,8 @@ impl OpenAiProvider {
 #[async_trait::async_trait]
 impl Provider for OpenAiProvider {
     fn label(&self) -> String {
-        format!("OpenAI · {}", self.cfg.fast_model)
+        let name = crate::presets::find(&self.cfg.name).map(|p| p.name).unwrap_or("OpenAI");
+        format!("{name} · {}", self.cfg.fast_model)
     }
 
     fn supports_images(&self) -> bool {

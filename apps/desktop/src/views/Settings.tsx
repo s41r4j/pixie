@@ -1,5 +1,6 @@
 // Settings + first-run welcome: permissions, the model key, voice, sounds, connectors.
 import { MemoryPanel } from "./SettingsMemory";
+import { RoutinesPanel } from "./SettingsRoutines";
 import { PERSONAS, personaOf } from "../lib/persona";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -9,7 +10,7 @@ import { CodingPanel, ModelsPanel, UsagePanel } from "./SettingsModels";
 import { AppsPanel, ConnectorsPanel } from "./SettingsApps";
 import { chordLabel, Kbd, PRESETS, useShortcuts } from "../lib/keys";
 
-type Tab = "welcome" | "general" | "setup" | "ai" | "usage" | "coding" | "voice" | "sounds" | "memory" | "apps" | "connectors" | "experimental" | "about";
+type Tab = "welcome" | "general" | "setup" | "ai" | "usage" | "coding" | "voice" | "sounds" | "memory" | "routines" | "apps" | "connectors" | "experimental" | "about";
 
 const PILL: Record<PermState, { text: string; tone: "ok" | "warn" | "muted" }> = {
   granted: { text: "Allowed", tone: "ok" },
@@ -915,6 +916,36 @@ function Health() {
   );
 }
 
+/** Settings → About → Speed: how long answers take, from the saved turns on this computer. */
+function Speed() {
+  const [r, setR] = useState<Awaited<ReturnType<typeof api.latencyReport>> | null>(null);
+  useEffect(() => {
+    api.latencyReport().then(setR).catch(console.error);
+  }, []);
+  const rows: [string, string][] = [
+    ["transcript", "Words ready after you let go"],
+    ["asked", "Model asked"],
+    ["first_words", "First words back"],
+    ["done", "Answer finished"],
+  ];
+  const sec = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+  return (
+    <>
+      <h3 className="sub" data-sid="speed">Speed</h3>
+      <p className="muted small">Median and slowest-tenth times over your last {r?.turns ?? 0} answers, kept on this computer only.</p>
+      {r && r.turns > 0 ? (
+        <ul className="kv">
+          {rows.filter(([k]) => r.stages[k]).map(([k, label]) => (
+            <li key={k}><span>{label}</span><b>{sec(r.stages[k].p50)} · {sec(r.stages[k].p90)}</b></li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">Ask a few questions and the times show up here.</p>
+      )}
+    </>
+  );
+}
+
 function AboutPanel({ view, onSaved }: { view: SettingsView | null; onSaved: (v: SettingsView) => void }) {
   const [st, setSt] = useState<Awaited<ReturnType<typeof api.status>> | null>(null);
   useEffect(() => {
@@ -931,6 +962,7 @@ function AboutPanel({ view, onSaved }: { view: SettingsView | null; onSaved: (v:
       </div>
       <Updates view={view} onSaved={onSaved} />
       <Health />
+      <Speed />
       <h3 className="sub">Made by</h3>
       <div className="dev-card">
         <div className="dev-card__name">s41r4j</div>
@@ -1165,6 +1197,7 @@ const GROUPS: { title: string; tabs: TabDef[] }[] = [
       { id: "general", label: "General", icon: "sliders", blurb: "The buddy, clicking for you, and how answers come back." },
       { id: "voice", label: "Voice", icon: "speaker", blurb: "How Pixie sounds and which language it listens for." },
       { id: "sounds", label: "Sounds", icon: "waveform", blurb: "Little sounds for starts, finishes and nudges." },
+      { id: "routines", label: "Routines", icon: "terminal", blurb: "Jobs Pixie starts by itself at set times." },
       { id: "memory", label: "Memory", icon: "chat", blurb: "What Pixie remembers about you, and when a new day's chat starts." },
     ],
   },
@@ -1393,6 +1426,7 @@ export function Settings() {
               {tab === "sounds" && <SoundsPanel view={view} onSaved={setView} />}
               {tab === "apps" && <AppsPanel view={view} onSaved={setView} />}
               {tab === "connectors" && (hidden.includes("connectors") ? <ConnectorsOff onOpen={() => go("experimental", "exp_connectors")} /> : <ConnectorsPanel />)}
+              {tab === "routines" && <RoutinesPanel />}
               {tab === "memory" && <MemoryPanel view={view} onSaved={setView} />}
               {tab === "experimental" && <ExperimentalPanel view={view} onSaved={setView} />}
               {tab === "about" && <AboutPanel view={view} onSaved={setView} />}

@@ -86,6 +86,14 @@ pub struct Settings {
     /// The user's own Google OAuth client ("Desktop app") for Gmail + Google Calendar.
     pub google_client_id: String,
     pub google_client_secret: String,
+    /// Keys for the ready-made providers (OpenRouter, NVIDIA, Qwen…), by provider id.
+    pub extra_keys: BTreeMap<String, String>,
+    /// The address for the "Other (OpenAI-compatible)" provider.
+    pub custom_url: String,
+    /// Keep read-only copies of the chat, memory and jobs in `~/.pixie` for coding agents.
+    pub share_context: bool,
+    /// Agents added by hand that speak ACP (Settings → Models → Coding agents).
+    pub acp_agents: Vec<crate::acp::AcpAgent>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -167,6 +175,10 @@ impl Default for Settings {
             canvas_use: "helps".into(),
             google_client_id: String::new(),
             google_client_secret: String::new(),
+            extra_keys: Default::default(),
+            custom_url: String::new(),
+            share_context: true,
+            acp_agents: Vec::new(),
         }
     }
 }
@@ -211,8 +223,17 @@ pub fn parse_dotenv(src: &str) -> HashMap<String, String> {
 }
 
 fn env_files(app_data: &Path) -> Vec<PathBuf> {
-    let repo = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
-    vec![app_data.join(".env"), repo.join(".env"), repo.join(".env.local")]
+    #[allow(unused_mut)]
+    let mut files = vec![app_data.join(".env")];
+    // The repo's `.env` is for `npm run dev` only. A release build would otherwise look in the
+    // build machine's path, which is baked into the binary.
+    #[cfg(debug_assertions)]
+    {
+        let repo = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+        files.push(repo.join(".env"));
+        files.push(repo.join(".env.local"));
+    }
+    files
 }
 
 /// All variables, earlier sources winning.
@@ -260,8 +281,38 @@ pub fn key_for(app_data: &Path, settings: &Settings, provider: &str) -> Option<S
         "claude" => get("ANTHROPIC_API_KEY"),
         "openai" => get("OPENAI_API_KEY"),
         "deepseek" => get("DEEPSEEK").or_else(|| get("DEEPSEEK_API_KEY")),
-        _ => None,
+        other => {
+            let p = pixie_llm::presets::find(other)?;
+            let typed = settings.extra_keys.get(other).map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+            // A local server needs no key; the OpenAI dialect still wants something in the header.
+            typed.or_else(|| get(&format!("{}_API_KEY", other.to_uppercase()))).or_else(|| p.local.then(|| "local".to_string()))
+        }
     }
+}
+
+/// A ready-made provider's address: the preset's own, or what was typed for "custom" (or
+/// `<ID>_BASE_URL` in the environment).
+pub fn preset_url(app_data: &Path, settings: &Settings, id: &str) -> Option<String> {
+    let p = pixie_llm::presets::find(id)?;
+    let v = vars(app_data, settings);
+    let typed = v.get(&format!("{}_BASE_URL", id.to_uppercase())).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let url = if id == "custom" { Some(settings.custom_url.trim().to_string()).filter(|s| !s.is_empty()).or(typed) } else { typed.or(Some(p.base_url.to_string())) };
+    url.filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+}
+
+/// The config for a ready-made provider with `fast`/`deep` models; None without a key (local
+/// servers excepted), an address, or a model.
+fn preset_config(app_data: &Path, settings: &Settings, id: &str, fast: &str, deep: &str) -> Option<ProviderConfig> {
+    let key = key_for(app_data, settings, id)?;
+    let url = preset_url(app_data, settings, id)?;
+    let (fast, deep) = (fast.trim(), deep.trim());
+    let (fast, deep) = match (fast.is_empty(), deep.is_empty()) {
+        (true, true) => return None,
+        (false, true) => (fast, fast),
+        (true, false) => (deep, deep),
+        _ => (fast, deep),
+    };
+    Some(ProviderConfig::preset(id, &url, key, fast, deep))
 }
 
 /// Apply sound settings (master volume, mute, per-sound choices) to the bus.
@@ -274,13 +325,24 @@ pub fn apply_audio<O: pixie_voice::AudioOutput>(bus: &mut pixie_voice::AudioBus<
 }
 
 pub fn provider_config(app_data: &Path, settings: &Settings) -> Option<ProviderConfig> {
+    if pixie_llm::presets::find(&settings.provider).is_some() {
+        let m = settings.models.get(&settings.provider).cloned().unwrap_or_default();
+        return preset_config(app_data, settings, &settings.provider, &m.fast, &m.deep);
+    }
     ProviderConfig::from_vars(&vars(app_data, settings))
 }
 
 /// For each provider, the voice ("fast") and agent ("deep") models it would use right now.
 pub fn effective_models(app_data: &Path, settings: &Settings) -> BTreeMap<String, ModelChoice> {
+    let mut presets: BTreeMap<String, ModelChoice> = BTreeMap::new();
+    for p in pixie_llm::presets::PRESETS {
+        let m = settings.models.get(p.id).cloned().unwrap_or_default();
+        if let Some(c) = preset_config(app_data, settings, p.id, &m.fast, &m.deep) {
+            presets.insert(p.id.to_string(), ModelChoice { fast: c.fast_model, deep: c.deep_model });
+        }
+    }
     let base = vars(app_data, settings);
-    [("claude", "ANTHROPIC_API_KEY"), ("openai", "OPENAI_API_KEY"), ("deepseek", "DEEPSEEK")]
+    let mut built: BTreeMap<String, ModelChoice> = [("claude", "ANTHROPIC_API_KEY"), ("openai", "OPENAI_API_KEY"), ("deepseek", "DEEPSEEK")]
         .into_iter()
         .filter_map(|(p, key)| {
             let mut v = base.clone();
@@ -289,12 +351,17 @@ pub fn effective_models(app_data: &Path, settings: &Settings) -> BTreeMap<String
             let c = ProviderConfig::from_vars(&v)?;
             Some((p.to_string(), ModelChoice { fast: c.fast_model, deep: c.deep_model }))
         })
-        .collect()
+        .collect();
+    built.extend(presets);
+    built
 }
 
 /// The backup model's config, when one is set and has a key.
 pub fn fallback_config(app_data: &Path, settings: &Settings) -> Option<ProviderConfig> {
     let (provider, model) = settings.fallback.split_once(':')?;
+    if pixie_llm::presets::find(provider).is_some() {
+        return preset_config(app_data, settings, provider, model, model);
+    }
     let mut v = vars(app_data, settings);
     v.insert("PIXIE_PROVIDER".into(), provider.to_string());
     let prefix = match provider {
@@ -307,7 +374,7 @@ pub fn fallback_config(app_data: &Path, settings: &Settings) -> Option<ProviderC
         v.insert(format!("{prefix}_{k}"), model.to_string());
     }
     let c = ProviderConfig::from_vars(&v)?;
-    (c.kind.id() == provider).then_some(c)
+    (c.id() == provider).then_some(c)
 }
 
 #[cfg(test)]
@@ -321,5 +388,37 @@ mod tests {
         assert_eq!(m["A"], "b c");
         assert_eq!(m["B"], "x");
         assert_eq!(m.len(), 3);
+    }
+
+    #[test]
+    fn ready_made_providers() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Settings { provider: "openrouter".into(), ..Settings::default() };
+        // No key, no model: nothing.
+        assert!(provider_config(dir.path(), &s).is_none());
+        // A key but no model yet: still nothing (the screen asks them to pick one).
+        s.extra_keys.insert("openrouter".into(), "sk-or-1".into());
+        assert!(provider_config(dir.path(), &s).is_none());
+        // With a model for talk only, agents use it too.
+        s.models.insert("openrouter".into(), ModelChoice { fast: "qwen/qwen3".into(), deep: String::new() });
+        let c = provider_config(dir.path(), &s).unwrap();
+        assert_eq!((c.id(), c.base_url.as_str(), c.deep_model.as_str()), ("openrouter", "https://openrouter.ai/api/v1", "qwen/qwen3"));
+        // A local server needs no key.
+        s.provider = "ollama".into();
+        s.models.insert("ollama".into(), ModelChoice { fast: "llama3".into(), deep: "llama3".into() });
+        assert_eq!(provider_config(dir.path(), &s).unwrap().base_url, "http://localhost:11434/v1");
+        // "Other" needs an address that is a web address.
+        s.provider = "custom".into();
+        s.extra_keys.insert("custom".into(), "k".into());
+        s.models.insert("custom".into(), ModelChoice { fast: "m".into(), deep: "m".into() });
+        assert!(provider_config(dir.path(), &s).is_none());
+        s.custom_url = "https://llm.example.com/v1/".into();
+        assert_eq!(provider_config(dir.path(), &s).unwrap().base_url, "https://llm.example.com/v1");
+        s.custom_url = "javascript:alert(1)".into();
+        assert!(provider_config(dir.path(), &s).is_none());
+        // Built-in providers are untouched.
+        s.provider = String::new();
+        s.deepseek_key = "sk-1".into();
+        assert_eq!(provider_config(dir.path(), &s).unwrap().id(), "deepseek");
     }
 }

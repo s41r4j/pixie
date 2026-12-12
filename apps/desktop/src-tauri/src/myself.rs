@@ -256,6 +256,10 @@ pub fn pick_model(list: &[(String, String)], wanted: &str) -> Option<String> {
 /// What they named → that provider's real model id, from its live list. An error lists a few
 /// it does have, so a name from another provider (an opencode id on DeepSeek) is never saved.
 pub async fn resolve_model(app: &AppHandle, provider: &str, wanted: &str) -> Result<String, String> {
+    // A coding agent's program has no model list to check against: take the name as typed.
+    if crate::harness::kind_of(provider).is_some() {
+        return Ok(wanted.trim().to_string());
+    }
     let st = app.state::<AppState>();
     let list: Vec<(String, String)> = if provider == "opencode" {
         crate::opencode::refresh_models(app).await?.iter().map(|m| (m["id"].as_str().unwrap_or("").to_string(), m["name"].as_str().unwrap_or("").to_string())).collect()
@@ -610,17 +614,33 @@ async fn set(app: &AppHandle, changes: &Map<String, Value>) -> Result<String, St
                     "anthropic" => "claude".to_string(),
                     "chatgpt" | "gpt" => "openai".to_string(),
                     "open code" | "open-code" | "local" | "free" => "opencode".to_string(),
+                    "claude code" | "claude-code" | "claudecode" => "harness-claude".to_string(),
+                    "codex" | "codex cli" | "codex-cli" => "harness-codex".to_string(),
+                    "open router" | "open-router" => "openrouter".to_string(),
+                    "nvidia nim" | "nim" => "nvidia".to_string(),
+                    "kimi" => "moonshot".to_string(),
+                    "glm" | "z.ai" => "zai".to_string(),
+                    "grok" => "xai".to_string(),
+                    "together ai" => "together".to_string(),
+                    "lm studio" => "lmstudio".to_string(),
                     _ => p,
                 };
-                if p == "opencode" {
+                if let Some(kind) = crate::harness::kind_of(&p) {
+                    if crate::harness::binary(kind).is_some() {
+                        patch.insert("provider".into(), json!(kind.id()));
+                        done.push(format!("using {} on this computer (its own sign-in)", kind.label()));
+                    } else {
+                        fail(format!("{} isn't installed on this computer", kind.label()));
+                    }
+                } else if p == "opencode" {
                     if crate::opencode::binary().is_some() {
                         patch.insert("provider".into(), json!("opencode"));
                         done.push("using opencode on this computer (free models)".into());
                     } else {
                         fail("opencode isn't installed on this computer".into());
                     }
-                } else if !matches!(p.as_str(), "claude" | "openai" | "deepseek") {
-                    fail("claude, openai, deepseek or opencode".into());
+                } else if !matches!(p.as_str(), "claude" | "openai" | "deepseek") && pixie_llm::presets::find(&p).is_none() {
+                    fail(format!("claude, openai, deepseek, opencode, or one of: {}", pixie_llm::presets::PRESETS.iter().map(|p| p.id).collect::<Vec<_>>().join(", ")));
                 } else if crate::config::key_for(&data, &cur, &p).is_none() {
                     fail(format!("there's no {p} key yet; they add it in Settings → Models"));
                 } else {
@@ -635,7 +655,7 @@ async fn set(app: &AppHandle, changes: &Map<String, Value>) -> Result<String, St
                         .and_then(Value::as_str)
                         .map(str::to_string)
                         .or_else(|| (cur.provider == "opencode").then(|| "opencode".to_string()))
-                        .or_else(|| crate::config::provider_config(&data, &cur).map(|c| c.kind.id().to_string()));
+                        .or_else(|| crate::config::provider_config(&data, &cur).map(|c| c.id().to_string()));
                     match provider {
                         Some(p) => match resolve_model(app, &p, &m).await {
                             Ok(id) => {
@@ -664,7 +684,7 @@ async fn set(app: &AppHandle, changes: &Map<String, Value>) -> Result<String, St
                 if matches!(s.to_lowercase().as_str(), "" | "none" | "off") {
                     patch.insert("fallback".into(), json!(""));
                     done.push("no backup model".into());
-                } else if let Some((p, m)) = s.split_once(':').filter(|(p, m)| matches!(*p, "claude" | "openai" | "deepseek") && !m.is_empty()) {
+                } else if let Some((p, m)) = s.split_once(':').filter(|(p, m)| (matches!(*p, "claude" | "openai" | "deepseek") || pixie_llm::presets::find(p).is_some()) && !m.is_empty()) {
                     patch.insert("fallback".into(), json!(format!("{p}:{m}")));
                     done.push(format!("backup model {m} ({p})"));
                 } else {

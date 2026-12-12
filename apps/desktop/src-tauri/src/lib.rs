@@ -6,6 +6,7 @@ mod buddy;
 mod chats;
 mod commands;
 mod config;
+mod context;
 mod connectors;
 mod google;
 mod heal;
@@ -13,6 +14,8 @@ mod rename;
 mod safety;
 mod rollback;
 mod watchdog;
+mod acp;
+mod harness;
 mod helper;
 mod hit;
 mod host;
@@ -27,6 +30,8 @@ mod integrations;
 mod updates;
 mod jobs;
 mod kokoro;
+mod latency;
+mod routines;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(not(target_os = "macos"))]
@@ -115,6 +120,20 @@ impl AppState {
 
     pub fn reload_provider(&self) {
         let s = self.settings.lock_ok().clone();
+        // Any ACP agent on this computer as the model.
+        if let Some(id) = acp::agent_of(&s.provider).filter(|id| acp::agents(&s.acp_agents).iter().any(|(a, p)| a.id == *id && p.is_some())) {
+            let p: Arc<dyn Provider> = Arc::new(acp::AcpProvider { id: id.to_string() });
+            log::info!("model: {}", p.label());
+            *self.provider.lock_ok() = Some(p);
+            return;
+        }
+        // Claude Code or Codex on this computer as the model (their own sign-in, no API key here).
+        if let Some(kind) = harness::kind_of(&s.provider).filter(|k| harness::binary(*k).is_some()) {
+            let p: Arc<dyn Provider> = Arc::new(harness::HarnessProvider { kind });
+            log::info!("model: {}", p.label());
+            *self.provider.lock_ok() = Some(p);
+            return;
+        }
         // opencode on this computer as the model (no API key needed).
         if s.provider == "opencode" && opencode::binary().is_some() {
             let p: Arc<dyn Provider> = Arc::new(opencode::OpencodeProvider);
@@ -196,6 +215,7 @@ pub fn run() {
         .register_uri_scheme_protocol("slot", resources::slot_protocol)
         .invoke_handler(tauri::generate_handler![
             commands::panel_mode,
+            commands::latency_report,
             commands::panel_screen,
             commands::hide_panel,
             commands::hit_rects,
@@ -228,6 +248,13 @@ pub fn run() {
             commands::job_start,
             commands::job_answer,
             commands::job_cancel,
+            commands::job_retry,
+            commands::routines_list,
+            commands::acp_agents,
+            commands::acp_agent_set,
+            commands::provider_presets,
+            commands::routine_enable,
+            commands::routine_remove,
             commands::job_dismiss,
             commands::job_delete,
             commands::open_note,
@@ -383,6 +410,8 @@ pub fn run() {
             kokoro::start(app.handle().clone());
             stt::start(app.handle().clone());
             watchdog::start(app.handle().clone());
+            routines::start(app.handle().clone());
+            context::refresh(app.handle());
             {
                 // The speech recognizer, made before the first press so the mic comes on at once.
                 let h = app.handle().clone();

@@ -242,6 +242,8 @@ impl Host for AppHost {
             "scene3d" => crate::scene3d::call(app, input).await.into(),
             "pixie" => crate::myself::call(app, input).await.into(),
             "memory" => crate::memory::call(app, input).await.into(),
+            "routine" => crate::routines::call(app, input).await.into(),
+            "delegate" => crate::acp::call_delegate(app, ctx, input).await,
             "say" => {
                 // A line may carry marks ([[circle e12]]) drawn as it's spoken.
                 let (text, marks) = crate::narrate::split(s(input, "text"));
@@ -376,6 +378,12 @@ impl Host for AppHost {
             t.extend(crate::integrations::tools(&self.app));
             t.extend(crate::google::tools(&self.app));
             t.push(crate::canvas::tool());
+            if mode != Mode::Live {
+                t.push(crate::routines::tool());
+                if !crate::acp::available(&self.app).is_empty() {
+                    t.push(crate::acp::delegate_tool());
+                }
+            }
             if mode != Mode::Job && crate::scene3d::enabled(&self.app) {
                 t.push(crate::scene3d::tool());
             }

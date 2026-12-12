@@ -20,7 +20,11 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
+
+/// A running job that shows no sign of life for this long is stopped.
+const IDLE_STOP: Duration = Duration::from_secs(30 * 60);
 use tauri::{AppHandle, Manager};
 use tokio::sync::oneshot;
 
@@ -245,6 +249,7 @@ pub fn start(app: &AppHandle, title: &str, instructions: &str, kind: &str) -> Re
     );
     st.play("paper-place");
     st.jobs.update(app, &id, |_| {});
+    crate::context::refresh(app);
     drive(app.clone(), id.clone());
     Ok(id)
 }
@@ -263,6 +268,25 @@ pub fn message(app: &AppHandle, id: &str, text: &str) -> Result<(), String> {
             e.view.error = None;
             e.view.report = None;
             e.view.progress = "Picking it up".into();
+            e.cancel = CancellationToken::new();
+        })
+        .ok_or("No such job.")?;
+    drive(app.clone(), id.to_string());
+    Ok(())
+}
+
+/// Run a failed job again from where it stopped (what it had done so far is kept).
+pub fn retry(app: &AppHandle, id: &str) -> Result<(), String> {
+    let st = app.state::<AppState>();
+    let failed = st.jobs.get(id).map(|j| matches!(j.state, JobState::Failed)).ok_or("No such job.")?;
+    if !failed {
+        return Err("Only a job that stopped or hit a problem can be retried.".into());
+    }
+    st.jobs
+        .update(app, id, |e| {
+            e.view.state = JobState::Running;
+            e.view.error = None;
+            e.view.progress = "Trying again".into();
             e.cancel = CancellationToken::new();
         })
         .ok_or("No such job.")?;
@@ -489,9 +513,34 @@ fn drive(app: AppHandle, id: String) {
             AgentOptions { max_steps: 60, effort: Effort::Deep, max_tokens: 16_000, history: Some(messages.len().saturating_sub(1)) }
         };
 
+        // A job that has shown no sign of life for IDLE_STOP is stopped, with a note, so it can't
+        // sit "working" forever. Every tool start, step and tool end counts as life.
+        let last_seen = Arc::new(AtomicI64::new(now_ms()));
+        let idled = Arc::new(AtomicBool::new(false));
+        let finished = Arc::new(AtomicBool::new(false));
+        {
+            let (last_seen, idled, finished, cancel, id) = (last_seen.clone(), idled.clone(), finished.clone(), cancel.clone(), id.clone());
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    if finished.load(Ordering::Relaxed) || cancel.is_cancelled() {
+                        break;
+                    }
+                    if now_ms() - last_seen.load(Ordering::Relaxed) > IDLE_STOP.as_millis() as i64 {
+                        log::warn!("job {id}: no activity for {} minutes, stopping it", IDLE_STOP.as_secs() / 60);
+                        idled.store(true, Ordering::Relaxed);
+                        cancel.cancel();
+                        break;
+                    }
+                }
+            });
+        }
+        let seen = last_seen.clone();
         let app_ev = app.clone();
         let id_ev = id.clone();
-        let result = crate::opencode::run_agent(&app, provider.as_ref(), &system, messages, tools, &ctx, &opts, &mut |e| match e {
+        let result = crate::opencode::run_agent(&app, provider.as_ref(), &system, messages, tools, &ctx, &opts, &mut |e| {
+            seen.store(now_ms(), Ordering::Relaxed);
+            match e {
             AgentEvent::ToolStart { name, input } => {
                 if let Some(p) = friendly_progress(&name, &input) {
                     let st = app_ev.state::<AppState>();
@@ -503,8 +552,11 @@ fn drive(app: AppHandle, id: String) {
                 st.jobs.update(&app_ev, &id_ev, |e| e.view.steps = n);
             }
             _ => {}
+            }
         })
         .await;
+        finished.store(true, Ordering::Relaxed);
+        defer_refresh(&app);
 
         match result {
             Ok(out) => {
@@ -528,9 +580,10 @@ fn drive(app: AppHandle, id: String) {
                 }
             }
             Err(LlmError::Cancelled) => {
+                let by_idle = idled.load(Ordering::Relaxed);
                 st.jobs.update(&app, &id, |e| {
                     e.view.state = JobState::Failed;
-                    e.view.error = Some("Stopped.".into());
+                    e.view.error = Some(if by_idle { format!("Stopped after {} minutes with no progress. Retry to carry on.", IDLE_STOP.as_secs() / 60) } else { "Stopped.".into() });
                     e.view.question = None;
                 });
             }
@@ -538,11 +591,22 @@ fn drive(app: AppHandle, id: String) {
                 st.play("nope");
                 st.jobs.update(&app, &id, |e| {
                     e.view.state = JobState::Failed;
-                    e.view.error = Some(err.to_string());
+                    e.view.error = Some(err.friendly());
                 });
+                log::warn!("job {id} failed: {err}");
                 toast(&app, &format!("{} hit a problem", view.title), "error", Some(&id));
             }
         }
+    });
+}
+
+/// The shared context is rewritten once the job's final state is stored (a moment later, so
+/// it reads the finished job and not the running one).
+fn defer_refresh(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        crate::context::refresh(&app);
     });
 }
 

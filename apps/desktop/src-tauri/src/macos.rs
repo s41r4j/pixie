@@ -37,16 +37,19 @@ const COMBINED_SESSION: i32 = 0;
 
 /// Current modifier flags (CGEventFlags). Needs no permission.
 pub fn modifier_flags() -> u64 {
+    // SAFETY: These CoreGraphics calls take plain integers and only read the system's input state; no pointers are passed.
     unsafe { CGEventSourceFlagsState(COMBINED_SESSION) }
 }
 
 /// Whether a virtual key is down right now.
 pub fn key_down(keycode: u16) -> bool {
+    // SAFETY: These CoreGraphics calls take plain integers and only read the system's input state; no pointers are passed.
     unsafe { CGEventSourceKeyState(COMBINED_SESSION, keycode) }
 }
 
 /// Mouse location in CG global points. Safe from any thread.
 pub fn cursor() -> (f64, f64) {
+    // SAFETY: CGEventCreate(NULL) returns an owned event or NULL. NULL is handled, the event is only read, and it is released exactly once.
     unsafe {
         let ev = CGEventCreate(std::ptr::null());
         if ev.is_null() {
@@ -98,6 +101,7 @@ fn ns_window<R: Runtime>(win: &WebviewWindow<R>) -> Option<*mut AnyObject> {
 }
 
 fn ns_screens() -> Vec<*mut AnyObject> {
+    // SAFETY: These messages go to NSScreen objects taken from NSScreen's own list in this call, on the main thread (see the function doc); the pointers are not kept.
     unsafe {
         let Some(cls) = AnyClass::get(c"NSScreen") else { return vec![] };
         let arr: *mut AnyObject = msg_send![cls, screens];
@@ -113,11 +117,13 @@ fn ns_screens() -> Vec<*mut AnyObject> {
 pub fn screens() -> Vec<ScreenInfo> {
     let list = ns_screens();
     let Some(primary) = list.first() else { return vec![] };
+    // SAFETY: These messages go to NSScreen objects taken from NSScreen's own list in this call, on the main thread (see the function doc); the pointers are not kept.
     let primary_h = unsafe {
         let f: NSRect = msg_send![*primary, frame];
         f.size.height
     };
     list.iter()
+        // SAFETY: These messages go to NSScreen objects taken from NSScreen's own list in this call, on the main thread (see the function doc); the pointers are not kept.
         .map(|s| unsafe {
             let f: NSRect = msg_send![*s, frame];
             let vis: NSRect = msg_send![*s, visibleFrame];
@@ -147,6 +153,7 @@ pub fn screens() -> Vec<ScreenInfo> {
 /// Each screen's name ("Built-in Retina Display", "LG HDR 4K"), in the order of [`screens`].
 /// Main thread.
 pub fn screen_names() -> Vec<String> {
+    // SAFETY: These messages go to NSScreen objects taken from NSScreen's own list in this call, on the main thread (see the function doc); the pointers are not kept.
     ns_screens()
         .iter()
         .enumerate()
@@ -175,6 +182,7 @@ pub fn screen_containing(x: f64, y: f64) -> ScreenInfo {
 }
 
 fn primary_height() -> f64 {
+    // SAFETY: These messages go to NSScreen objects taken from NSScreen's own list in this call, on the main thread (see the function doc); the pointers are not kept.
     ns_screens()
         .first()
         .map(|s| unsafe {
@@ -189,6 +197,7 @@ pub fn set_frame<R: Runtime>(win: &WebviewWindow<R>, r: Rect) {
     let Some(ns) = ns_window(win) else { return };
     let ph = primary_height();
     let frame = NSRect::new(NSPoint::new(r.x, ph - (r.y + r.h)), NSSize::new(r.w, r.h));
+    // SAFETY: These messages go to NSScreen objects taken from NSScreen's own list in this call, on the main thread (see the function doc); the pointers are not kept.
     unsafe {
         let _: () = msg_send![ns, setFrame: frame, display: true];
     }
@@ -197,6 +206,7 @@ pub fn set_frame<R: Runtime>(win: &WebviewWindow<R>, r: Rect) {
 /// A window's actual frame in CG space (after any adjustment AppKit made). Main thread.
 pub fn frame<R: Runtime>(win: &WebviewWindow<R>) -> Option<Rect> {
     let ns = ns_window(win)?;
+    // SAFETY: These messages go to NSScreen objects taken from NSScreen's own list in this call, on the main thread (see the function doc); the pointers are not kept.
     let f: NSRect = unsafe { msg_send![ns, frame] };
     let ph = primary_height();
     Some(Rect { x: f.origin.x, y: ph - (f.origin.y + f.size.height), w: f.size.width, h: f.size.height })
@@ -204,6 +214,7 @@ pub fn frame<R: Runtime>(win: &WebviewWindow<R>) -> Option<Rect> {
 
 pub fn set_ignores_mouse<R: Runtime>(win: &WebviewWindow<R>, ignore: bool) {
     let Some(ns) = ns_window(win) else { return };
+    // SAFETY: `ns` is this window's live NSWindow pointer (non-null, checked in `ns_window`), and these AppKit messages are sent on the main thread as the function doc says.
     unsafe {
         let _: () = msg_send![ns, setIgnoresMouseEvents: ignore];
     }
@@ -212,6 +223,7 @@ pub fn set_ignores_mouse<R: Runtime>(win: &WebviewWindow<R>, ignore: bool) {
 /// Floating on every Space, above full-screen apps, invisible to screen capture.
 pub fn configure_overlay<R: Runtime>(win: &WebviewWindow<R>, level: isize) {
     let Some(ns) = ns_window(win) else { return };
+    // SAFETY: `ns` is this window's live NSWindow pointer (non-null, checked in `ns_window`), and these AppKit messages are sent on the main thread as the function doc says.
     unsafe {
         let _: () = msg_send![ns, setLevel: level];
         let _: () = msg_send![
@@ -230,6 +242,7 @@ pub fn configure_overlay<R: Runtime>(win: &WebviewWindow<R>, level: isize) {
 /// Show without activating the app or taking key focus from the user's app.
 pub fn order_front_without_focus<R: Runtime>(win: &WebviewWindow<R>) {
     let Some(ns) = ns_window(win) else { return };
+    // SAFETY: `ns` is this window's live NSWindow pointer (non-null, checked in `ns_window`), and these AppKit messages are sent on the main thread as the function doc says.
     unsafe {
         let _: () = msg_send![ns, orderFrontRegardless];
     }
@@ -237,6 +250,7 @@ pub fn order_front_without_focus<R: Runtime>(win: &WebviewWindow<R>) {
 
 pub fn order_out<R: Runtime>(win: &WebviewWindow<R>) {
     let Some(ns) = ns_window(win) else { return };
+    // SAFETY: `ns` is this window's live NSWindow pointer (non-null, checked in `ns_window`), and these AppKit messages are sent on the main thread as the function doc says.
     unsafe {
         let _: () = msg_send![ns, orderOut: std::ptr::null::<AnyObject>()];
     }
@@ -245,6 +259,7 @@ pub fn order_out<R: Runtime>(win: &WebviewWindow<R>) {
 /// Make the panel key so it can take typing (activates Pixie).
 pub fn make_key<R: Runtime>(win: &WebviewWindow<R>) {
     let Some(ns) = ns_window(win) else { return };
+    // SAFETY: `ns` is this window's live NSWindow pointer (non-null, checked in `ns_window`) and `app` is the shared NSApplication; both are messaged on the main thread.
     unsafe {
         if let Some(app_cls) = AnyClass::get(c"NSApplication") {
             let app: *mut AnyObject = msg_send![app_cls, sharedApplication];
@@ -258,6 +273,7 @@ pub fn make_key<R: Runtime>(win: &WebviewWindow<R>) {
 /// in front, with keyboard focus.
 pub fn present<R: Runtime>(win: &WebviewWindow<R>) {
     let Some(ns) = ns_window(win) else { return };
+    // SAFETY: `ns` is this window's live NSWindow pointer (non-null, checked in `ns_window`), and these AppKit messages are sent on the main thread as the function doc says.
     unsafe {
         let _: () = msg_send![ns, setCollectionBehavior: MOVE_TO_ACTIVE_SPACE | FULL_SCREEN_AUXILIARY];
         let _: () = msg_send![ns, setLevel: NS_FLOATING_WINDOW_LEVEL];
@@ -268,6 +284,7 @@ pub fn present<R: Runtime>(win: &WebviewWindow<R>) {
 
 /// Pixie is the active app (false once they click another app or the desktop).
 pub fn app_active_in<R: Runtime>(_app: &tauri::AppHandle<R>) -> bool {
+    // SAFETY: `app` is the shared NSApplication object, which exists for the life of the process; these selectors take no pointers and are sent from the thread the function doc names.
     unsafe {
         let Some(app_cls) = AnyClass::get(c"NSApplication") else { return true };
         let app: *mut AnyObject = msg_send![app_cls, sharedApplication];
@@ -278,6 +295,7 @@ pub fn app_active_in<R: Runtime>(_app: &tauri::AppHandle<R>) -> bool {
 
 /// Give focus back to whatever app the user was in.
 pub fn deactivate() {
+    // SAFETY: `app` is the shared NSApplication object, which exists for the life of the process; these selectors take no pointers and are sent from the thread the function doc names.
     unsafe {
         if let Some(app_cls) = AnyClass::get(c"NSApplication") {
             let app: *mut AnyObject = msg_send![app_cls, sharedApplication];

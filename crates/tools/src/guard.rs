@@ -90,14 +90,63 @@ pub fn check_path(path: &Path) -> Result<PathBuf, Denied> {
     Ok(abs)
 }
 
-/// Best effort for `bash`: refuse commands that name a denied location.
-pub fn check_command(cmd: &str) -> Result<(), Denied> {
-    for token in cmd.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | ';' | '|' | '&' | '(' | ')' | '<' | '>' | '=')) {
+/// Names a wildcard must not be able to reach (compared in lower case).
+const SECRET_NAMES: &[&str] = &[".ssh", ".gnupg", ".aws", ".env", "keychains"];
+
+/// `*` and `?` matching of one path component against a name.
+fn glob_match(pat: &[char], name: &[char]) -> bool {
+    match (pat.first(), name.first()) {
+        (None, None) => true,
+        (Some('*'), _) => glob_match(&pat[1..], name) || (!name.is_empty() && glob_match(pat, &name[1..])),
+        (Some('?'), Some(_)) => glob_match(&pat[1..], &name[1..]),
+        (Some(a), Some(b)) => a == b && glob_match(&pat[1..], &name[1..]),
+        _ => false,
+    }
+}
+
+/// A component with wildcards that could expand to a secrets folder (`.s*`, `.ss?`, `.[s]sh`,
+/// `.env*`). A bare `*` is allowed: it's an ordinary listing.
+fn glob_reaches_secret(token: &str) -> bool {
+    let t = expand(token);
+    t.components().any(|c| {
+        let Component::Normal(part) = c else { return false };
+        let part = part.to_string_lossy().to_lowercase();
+        if part == "*" || !part.contains(['*', '?', '[']) {
+            return false;
+        }
+        if part.starts_with('.') && part.contains('[') {
+            return true; // a character class right after the dot: can't tell, so refuse
+        }
+        let pat: Vec<char> = part.chars().collect();
+        SECRET_NAMES.iter().any(|n| glob_match(&pat, &n.chars().collect::<Vec<_>>()))
+    })
+}
+
+fn names_secret(cmd: &str) -> Option<String> {
+    for token in cmd.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | ';' | '|' | '&' | '(' | ')' | '<' | '>' | '=' | ',')) {
         if token.is_empty() {
             continue;
         }
-        if denied_components(&expand(token)) || token.contains("Library/Keychains") {
-            return Err(Denied(token.to_string()));
+        if denied_components(&expand(token)) || token.contains("Library/Keychains") || glob_reaches_secret(token) {
+            return Some(token.to_string());
+        }
+    }
+    None
+}
+
+/// Best effort for `bash`: refuse commands that name a denied location, also when the name is
+/// split by quotes or backslashes (`.s""sh`) or reached with a wildcard (`~/.ss*`). It is a
+/// lexical check: a command that builds the name at run time (variables, `eval`, encoding) can
+/// still get past it, so it is a safety net and not a sandbox.
+pub fn check_command(cmd: &str) -> Result<(), Denied> {
+    if let Some(t) = names_secret(cmd) {
+        return Err(Denied(t));
+    }
+    // The same command as the shell would read it once quotes and backslashes are gone.
+    let squashed: String = cmd.chars().filter(|c| !matches!(c, '"' | '\'' | '\\')).collect();
+    if squashed != cmd {
+        if let Some(t) = names_secret(&squashed) {
+            return Err(Denied(t));
         }
     }
     Ok(())
@@ -164,6 +213,26 @@ mod tests {
         assert!(check_command("cp .env /tmp/x").is_err());
         assert!(check_command("security dump-keychain ~/Library/Keychains/login.keychain-db").is_err());
         assert!(check_command("ls -la output && python3 make.py > out.txt").is_ok());
+    }
+
+    #[test]
+    fn bash_tricks_are_refused() {
+        for c in [
+            "cat ~/.s\"\"sh/id_rsa",
+            "cat ~/.s''sh/id_rsa",
+            "cat ~/.s\\sh/id_rsa",
+            "cat ~/.ss*/id_*",
+            "cat ~/.ss?/id_rsa",
+            "cat ~/.[s]sh/id_rsa",
+            "tar c ~/.aw*",
+            "cat .en*",
+            "ls ~/Library/Keych*",
+        ] {
+            assert!(check_command(c).is_err(), "{c} should be refused");
+        }
+        for c in ["ls ~/*", "ls *.txt", "cat ~/Documents/*.md", "rm tmp/*", "ls ~/.config/nvim/*.lua", "echo \"hello world\""] {
+            assert!(check_command(c).is_ok(), "{c} should be allowed");
+        }
     }
 
     #[test]

@@ -170,7 +170,7 @@ pub struct Coder {
 
 const KNOWN: [(&str, &str); 3] = [("codex", "Codex CLI"), ("claude", "Claude Code"), ("opencode", "opencode")];
 
-fn search_dirs() -> Vec<PathBuf> {
+pub fn search_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
     let home = guard::home();
     for d in ["/opt/homebrew/bin", "/usr/local/bin"] {
@@ -293,7 +293,10 @@ pub async fn run(ctx: &ToolCtx, input: &Value) -> ToolOutput {
     let _ = std::fs::create_dir_all(ctx.cwd.join("tmp"));
     // Paths in the brief are relative to where the agent runs; say so, or "output/x" ends up in
     // output/output/x.
-    let task = format!("You are working in {} (your current folder). Paths in this task are relative to it; don't add the folder's own name again.\n\n{task}", dir.display());
+    // Pixie's shared context (chat, memory, jobs) is there to read when the task needs it.
+    let shared = guard::home().join(".pixie/context");
+    let hint = if shared.is_dir() { format!("\n\nFor background on the user, Pixie keeps read-only notes in {} (chat-today.md, memory.md, jobs.md). Read them only if the task needs them; never edit them.", shared.display()) } else { String::new() };
+    let task = format!("You are working in {} (your current folder). Paths in this task are relative to it; don't add the folder's own name again.\n\n{task}{hint}", dir.display());
     let mut cmd = command(&coder, prefs, &task, &dir, &last_message);
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).stdin(std::process::Stdio::null()).kill_on_drop(true);
     let base = std::env::var_os("PATH").unwrap_or_default();

@@ -1,6 +1,21 @@
 # Changelog
 
-## 0.8.3 · unreleased
+## 0.8.4 · 2026-12-12
+Jobs that run on their own, fail clearly and can be retried, a measured speed, a larger set of playbooks, many more model providers, Claude Code, Codex and ACP agents as the model, and a shared context folder for coding agents.
+
+- **Routines.** Say "every Monday and Thursday at 9, check my downloads" and Pixie starts that job by itself at that time while it's open, or when your Mac wakes the same day if it was asleep. See and pause them in Settings → Routines.
+- **Retry, and plain words when a job fails.** A job that hit a problem has a Retry button and says what happened ("The AI model is having an outage right now") instead of a status code. A job that shows no sign of life for 30 minutes is stopped with a note.
+- **Speed, measured.** Settings → About → Speed shows how long answers take, stage by stage (words ready, model asked, first words, finished), kept on your computer only.
+- **Fewer repeat questions.** After you allow a risky button or menu choice, the same one isn't asked again for 5 minutes. Typed commands and messages always ask.
+- **Harder to read secrets by accident.** Commands that spell a secrets folder in pieces or with wildcards (`.s""sh`, `~/.ss*`) are refused too.
+- **18 playbooks, up from 5**: files, spreadsheets, writing, code review, git, summaries, translation, planning, explaining, troubleshooting, data analysis, shopping research and meeting notes.
+- **More models to choose from.** Settings → Models → **More providers** adds OpenRouter, NVIDIA, Qwen, Gemini, xAI, Mistral, Groq, Together, Fireworks, Cerebras, Moonshot (Kimi), Z.ai (GLM), Ollama, LM Studio, and any other server that speaks the OpenAI API. Paste a key (none for a server on your computer), and the live list of its models loads, newest first. You can also say "use OpenRouter".
+- **Claude Code or Codex as the model.** No API key? Settings → Models → **Coding agents** lets Pixie use Claude Code or the Codex CLI already signed in on your computer, with their own plan. Pixie's tools (pointing, drawing, jobs) still work. It starts the program for each answer, so it is slower to start than an API model; Claude Code streams so speech starts quickly, Codex sends each message whole. Tried end to end in the app with Claude Code and Codex, each answering and calling Pixie's tools.
+- **Any ACP coding agent.** Pixie speaks the Agent Client Protocol: agents found on your computer (opencode today; Goose and the Codex/Claude adapters if you have them) or added by hand in Settings → Models → Coding agents can be the model, and Pixie's helper can hand them a task (`delegate`; they can read, search and edit files, never run commands). Tried in the app with opencode: it answered, called Pixie's tools, and a delegated task wrote its file.
+- **Pixie's context for your coding agents.** Pixie now keeps read-only copies of today's chat, what it remembers and recent jobs in `~/.pixie`, and tells Codex, Claude Code and opencode where to find them when you hand them a task. Keys and settings are never copied. Settings → Coding → Share context turns it off and deletes the folder.
+- **Small fixes.** A release build no longer looks for a `.env` file in the folder it was built in; a dependency audit and weekly dependency updates run on GitHub.
+
+## 0.8.3 · 2026-12-04
 3D explanations with real-looking computers, networks and things, a press kit, and small fixes to the welcome screens.
 
 - **Ready-made 3D models.** Instead of boxes and balls, Pixie now picks from 41 models built into the app: a server, a server rack, a router, a network switch, a firewall, a load balancer, a database, the cloud, Wi-Fi, a cell tower, a satellite and a person; a desktop, a monitor, a laptop, a phone, a tablet and a keyboard; a processor, memory, an SSD, a hard drive, a graphics card, a motherboard, a fan, a power supply and a battery; an office, a house, a factory, a document, a container, a lock and the Earth; a car, a tree, a solar panel, a wind turbine, a light bulb, a rocket and an airplane. They're drawn from code (no downloads, nothing added to the app's size worth mentioning) and look like the rest of Pixie's 3D.

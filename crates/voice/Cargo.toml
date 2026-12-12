@@ -4,6 +4,8 @@ description = "Audio bus (UI sounds) + speech traits: stt, tts, vad, aec"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
 
 [features]
 default = ["rodio"]

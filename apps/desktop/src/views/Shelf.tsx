@@ -97,6 +97,11 @@ function Card({ job }: { job: Job }) {
         </>
       )}
       {job.state === "failed" && job.error && job.error !== "Stopped." && <div className="card__body card__body--bad">{job.error}</div>}
+      {job.state === "failed" && (
+        <div className="card__files" onClick={(e) => e.stopPropagation()}>
+          <button className="chip" onClick={() => api.jobRetry(job.id).catch(console.error)}>Retry</button>
+        </div>
+      )}
     </div>
   );
 }

@@ -234,7 +234,7 @@ impl Provider for Recorded {
         if let Ok(resp) = &r {
             let line = Line {
                 ts: chrono::Utc::now().timestamp_millis(),
-                provider: self.cfg.kind.id().into(),
+                provider: self.cfg.id().into(),
                 model: req.model.clone().unwrap_or_else(|| self.cfg.model_for(req.effort).to_string()),
                 kind: if req.effort == Effort::Fast { "voice".into() } else { "job".into() },
                 input: resp.usage.input_tokens,
@@ -374,7 +374,10 @@ pub async fn fetch_models(data: &Path, settings: &Settings, provider: &str) -> R
         "claude" => http.get("https://api.anthropic.com/v1/models?limit=1000").header("x-api-key", &key).header("anthropic-version", "2023-06-01"),
         "openai" => http.get("https://api.openai.com/v1/models").bearer_auth(&key),
         "deepseek" => http.get("https://api.deepseek.com/models").bearer_auth(&key),
-        _ => return Err("Unknown provider.".into()),
+        other => {
+            let url = crate::config::preset_url(data, settings, other).ok_or("Unknown provider, or no address for it yet.")?;
+            http.get(format!("{url}/models")).bearer_auth(&key)
+        }
     };
     let resp = req.send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
@@ -428,7 +431,9 @@ pub async fn fetch_models(data: &Path, settings: &Settings, provider: &str) -> R
 /// At startup: prices, then each keyed provider's list (teaches the aliases).
 pub async fn warm(data: &Path, settings: &Settings) {
     refresh_if_stale(data).await;
-    for p in ["claude", "openai", "deepseek"] {
+    // Local servers are skipped: they may not be running, and the list loads when Settings opens.
+    let keyed_presets = pixie_llm::presets::PRESETS.iter().filter(|p| !p.local && settings.extra_keys.get(p.id).is_some_and(|k| !k.trim().is_empty())).map(|p| p.id);
+    for p in ["claude", "openai", "deepseek"].into_iter().chain(keyed_presets) {
         if crate::config::key_for(data, settings, p).is_some() {
             if let Err(e) = fetch_models(data, settings, p).await {
                 log::warn!("models {p}: {e}");

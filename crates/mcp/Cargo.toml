@@ -4,6 +4,8 @@ description = "MCP connector host: stdio JSON-RPC client, tools/list, tools/call
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
 
 [dependencies]
 serde.workspace = true

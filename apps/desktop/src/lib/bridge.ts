@@ -256,6 +256,11 @@ export interface Settings {
   canvas_use: "asked" | "helps" | "often";
   google_client_id: string;
   google_client_secret: string;
+  /** Keys of the ready-made providers, by id (shown masked). */
+  extra_keys: Record<string, string>;
+  custom_url: string;
+  /** Keep read-only copies of the chat, memory and jobs in ~/.pixie for coding agents. */
+  share_context: boolean;
 }
 export interface SettingsView {
   settings: Settings;
@@ -352,6 +357,7 @@ export const api = {
   showNotices: () => invoke<void>("show_notices"),
   panelMode: () => invoke<PanelMode>("panel_mode"),
   panelScreen: () => invoke<ScreenInfo>("panel_screen"),
+  latencyReport: () => invoke<{ turns: number; stages: Record<string, { p50: number; p90: number; n: number }> }>("latency_report"),
   hidePanel: () => invoke<void>("hide_panel"),
   hitRects: (window: string, rects: Rect[]) => invoke<void>("hit_rects", { window, rects }),
   panelHover: (hovered: boolean) => invoke<void>("panel_hover", { hovered }),
@@ -383,6 +389,11 @@ export const api = {
   jobStart: (title: string, instructions: string) => invoke<string>("job_start", { title, instructions }),
   jobAnswer: (id: string, text: string) => invoke<void>("job_answer", { id, text }),
   jobCancel: (id: string) => invoke<void>("job_cancel", { id }),
+  jobRetry: (id: string) => invoke<void>("job_retry", { id }),
+  routines: () => invoke<Routine[]>("routines_list"),
+  presets: () => invoke<Preset[]>("provider_presets"),
+  routineEnable: (id: string, enabled: boolean) => invoke<void>("routine_enable", { id, enabled }),
+  routineRemove: (id: string) => invoke<void>("routine_remove", { id }),
   jobDismiss: (id: string) => invoke<void>("job_dismiss", { id }),
   jobDelete: (id: string) => invoke<void>("job_delete", { id }),
   openNote: (id: string) => invoke<void>("open_note", { id }),
@@ -430,6 +441,8 @@ export const api = {
   soundCustom: (slot: string, name: string, data: string) => invoke<SettingsView>("sound_custom", { slot, name, data }),
   micTestStart: () => invoke<void>("mic_test_start"),
   micTestStop: () => invoke<string>("mic_test_stop"),
+  acpAgents: () => invoke<{ id: string; name: string; command: string; args: string[]; installed: boolean; custom: boolean }[]>("acp_agents"),
+  acpAgentSet: (id: string, name: string, command: string, args: string) => invoke<void>("acp_agent_set", { id, name, command, args }),
   codersStatus: () =>
     invoke<{ agents: { id: string; label: string; installed: boolean; path: string | null; version: string | null; usage?: PlanUsage | null }[]; t3code: boolean }>("coders_status"),
   guideShow: (id: string) => invoke<void>("guide_show", { id }),
@@ -488,3 +501,9 @@ export interface SttStatus {
 export function onEvent(cb: (e: CoreEvent) => void): Promise<UnlistenFn> {
   return getCurrentWebviewWindow().listen<CoreEvent>(EVENT_CHANNEL, (e) => cb(e.payload));
 }
+
+/** A job Pixie starts by itself (days: 1 = Monday … 7 = Sunday). */
+export type Routine = { id: string; title: string; instructions: string; days: number[]; hour: number; minute: number; enabled: boolean; last_run?: string | null };
+
+/** A ready-made provider (OpenRouter, NVIDIA, Qwen…): OpenAI-compatible, one key, live model list. */
+export type Preset = { id: string; name: string; hint: string; keys: string; local: boolean; custom: boolean };

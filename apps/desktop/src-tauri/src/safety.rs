@@ -100,13 +100,54 @@ pub fn press_text(label: &str, app: &str) -> String {
     }
 }
 
-/// Ask them. True only for an explicit Allow.
+/// How long an Allow covers the same action again, so a task that presses the same button
+/// several times asks once. Short, kept in memory only, and never for typed text or messages.
+const REMEMBER: Duration = Duration::from_secs(5 * 60);
+
+static ALLOWED: std::sync::Mutex<Vec<(String, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+
+/// Only a button or menu choice is remembered. Typed commands and sent messages are different
+/// each time, so they always ask.
+fn rememberable(what: &str) -> bool {
+    what.starts_with("press “") || what.starts_with("choose “")
+}
+
+/// Whether `what` was allowed within `REMEMBER` before `now`; prunes old entries.
+fn recently_allowed(what: &str, now: std::time::Instant) -> bool {
+    if !rememberable(what) {
+        return false;
+    }
+    let mut g = ALLOWED.lock().unwrap_or_else(|e| e.into_inner());
+    g.retain(|(_, at)| now.duration_since(*at) < REMEMBER);
+    g.iter().any(|(w, _)| w == what)
+}
+
+fn remember_allowed(what: &str, now: std::time::Instant) {
+    if !rememberable(what) {
+        return;
+    }
+    let mut g = ALLOWED.lock().unwrap_or_else(|e| e.into_inner());
+    g.retain(|(w, _)| w != what);
+    g.push((what.to_string(), now));
+    if g.len() > 50 {
+        g.remove(0);
+    }
+}
+
+/// Ask them. True only for an explicit Allow (or the same action allowed in the last 5 minutes).
 pub async fn ask(app: &AppHandle, what: &str, pid: Option<i64>) -> bool {
+    if recently_allowed(what, std::time::Instant::now()) {
+        log::info!("safety: allowed again (said yes a moment ago): {what}");
+        return true;
+    }
     let text = format!("Pixie wants to {what}.\n\nThis may not be undoable. Allow it?");
     log::warn!("safety: asking before: {what}");
     let t = text.clone();
     let allowed = tauri::async_runtime::spawn_blocking(move || dialog(&t)).await.unwrap_or(false);
     log::info!("safety: {}: {what}", if allowed { "allowed" } else { "not allowed" });
+    if allowed {
+        remember_allowed(what, std::time::Instant::now());
+    }
     if allowed {
         // The dialog took focus: give it back to the app Pixie is working in.
         if let (true, Some(p)) = (cfg!(target_os = "macos"), pid) {
@@ -185,6 +226,20 @@ mod tests {
         }
         // A chat preview that only mentions a risky word isn't a button.
         assert!(!risky_label("Priya: can you delete the old photos from the shared album before Friday?"));
+    }
+
+    #[test]
+    fn an_allow_is_remembered_briefly() {
+        let t0 = std::time::Instant::now();
+        let what = "press “Send” in TestApp1";
+        assert!(!recently_allowed(what, t0));
+        remember_allowed(what, t0);
+        assert!(recently_allowed(what, t0 + Duration::from_secs(60)));
+        assert!(!recently_allowed("press “Delete” in TestApp1", t0 + Duration::from_secs(60)), "other actions still ask");
+        assert!(!recently_allowed(what, t0 + REMEMBER + Duration::from_secs(1)), "expires");
+        let typed = "type “rm -rf ~/x” (it contains “rm -rf”)";
+        remember_allowed(typed, t0);
+        assert!(!recently_allowed(typed, t0), "typed text always asks");
     }
 
     #[test]

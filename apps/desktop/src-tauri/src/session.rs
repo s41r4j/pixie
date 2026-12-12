@@ -80,7 +80,13 @@ fn active_provider(app: &AppHandle) -> String {
     if s.provider == "opencode" {
         return "opencode".into();
     }
-    crate::config::provider_config(&st.data_dir, &s).map(|c| c.kind.id().to_string()).unwrap_or_default()
+    if crate::acp::agent_of(&s.provider).is_some() {
+        return s.provider.clone();
+    }
+    if let Some(k) = crate::harness::kind_of(&s.provider) {
+        return k.id().into();
+    }
+    crate::config::provider_config(&st.data_dir, &s).map(|c| c.id().to_string()).unwrap_or_default()
 }
 
 /// Has this turn already been retried after a model fix? (Only once, never a loop.)
@@ -202,6 +208,10 @@ pub struct Session {
 }
 
 impl Session {
+    /// Today's exchanges, oldest first.
+    pub fn log_snapshot(&self) -> Vec<ChatEntry> {
+        self.inner.lock_ok().log.clone()
+    }
     pub fn speaking_started(&self, id: &str) {
         self.inner.lock_ok().speaking.insert(id.to_string());
     }
@@ -383,8 +393,10 @@ pub fn talk_up(app: &AppHandle, tap: bool, was_open: bool) {
         (i.turn, i.capture.take())
     };
     let app = app.clone();
+    crate::latency::begin(n);
     tauri::async_runtime::spawn(async move {
         let text = stop_listening(&app).await;
+        crate::latency::mark(n, "transcript");
         if tap && text.is_empty() {
             if was_open {
                 panel::hide(&app);
@@ -415,6 +427,7 @@ pub fn ask_text(app: &AppHandle, text: String) {
         i.collapse_gen += 1;
         i.turn
     };
+    crate::latency::begin(n);
     let rx = begin_capture(app, n);
     let app = app.clone();
     tauri::async_runtime::spawn(async move { run_turn(app, n, text, Some(rx), true).await });
@@ -765,6 +778,8 @@ async fn run_turn(app: AppHandle, n: u64, text: String, capture: Option<oneshot:
     let mut voice = SpeechStream::new(&app, n, !text_reply);
     let started = std::time::Instant::now();
     log::info!("turn {n}: asking the model {} ms after the turn began (screen read, prompt built)", began.elapsed().as_millis());
+    crate::latency::mark(n, "transcript"); // typed questions have no speech step: it's ready at once
+    crate::latency::mark(n, "asked");
     // Which tools this answer used, kept with it in history: without them a repeated request
     // ("start a job…") reads like it was answered in words only, and the model may copy that.
     let used = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -776,6 +791,7 @@ async fn run_turn(app: AppHandle, n: u64, text: String, capture: Option<oneshot:
             if first {
                 first = false;
                 log::info!("turn {n}: first words after {} ms", started.elapsed().as_millis());
+                crate::latency::mark(n, "first_words");
                 panel::set_mode(&app_ev, PanelMode::Answer);
             }
             let shown = voice.push(&d);
@@ -805,6 +821,8 @@ async fn run_turn(app: AppHandle, n: u64, text: String, capture: Option<oneshot:
     })
     .await;
     log::info!("turn {n}: the model finished {} ms after it was asked", started.elapsed().as_millis());
+    crate::latency::mark(n, "done");
+    crate::latency::finish(&st.data_dir, n, result.is_ok());
     let held = voice.flush();
     if !held.is_empty() {
         emit(&app, Event::new("turn.delta", json!({ "turn": n, "text": held })));
@@ -840,6 +858,7 @@ async fn run_turn(app: AppHandle, n: u64, text: String, capture: Option<oneshot:
                     tauri::async_runtime::spawn(summarize(app.clone(), id, prev, older, upto));
                 }
             }
+            crate::context::refresh(&app);
             crate::myself::ensure_persona(&app, &text);
             // They asked for a job in so many words and the model only said it started one.
             let used_now = used.lock().map(|u| u.clone()).unwrap_or_default();

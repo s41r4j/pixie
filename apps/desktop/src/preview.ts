@@ -83,6 +83,12 @@ export function installPreview() {
     (cmd, args) => {
       switch (cmd) {
         case "panel_mode": return mode;
+        case "provider_presets": return [{ id: "openrouter", name: "OpenRouter", hint: "One key for hundreds of models.", keys: "openrouter.ai/keys", local: false, custom: false }, { id: "nvidia", name: "NVIDIA", hint: "NVIDIA's hosted models.", keys: "build.nvidia.com", local: false, custom: false }, { id: "ollama", name: "Ollama", hint: "Models on this computer.", keys: "no key needed", local: true, custom: false }, { id: "custom", name: "Other (OpenAI-compatible)", hint: "Type its address.", keys: "your provider", local: false, custom: true }];
+        case "acp_agents": return [{ id: "opencode", name: "opencode", command: "opencode", args: ["acp"], installed: true, custom: false }];
+        case "acp_agent_set": return null;
+        case "routines_list": return [{ id: "r1", title: "Check downloads", instructions: "", days: [1, 4], hour: 9, minute: 0, enabled: true }];
+        case "routine_enable": case "routine_remove": return null;
+        case "latency_report": return { turns: 12, stages: { transcript: { p50: 420, p90: 800, n: 12 }, asked: { p50: 900, p90: 1500, n: 12 }, first_words: { p50: 2100, p90: 3400, n: 12 }, done: { p50: 4200, p90: 7000, n: 12 }, total: { p50: 4300, p90: 7100, n: 12 } } };
         case "panel_screen": return { frame: { x: 0, y: 0, w: 1710, h: 1107 }, top_inset: 34, notch_width: 185, scale: 2 };
         case "theme": return null;
         case "jobs_list": return JOBS;

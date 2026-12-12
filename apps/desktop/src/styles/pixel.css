@@ -719,3 +719,7 @@ html[data-view="canvas"], html[data-view="canvas"] body, html[data-view="canvas"
 .scene3d__label.scene3d__label--detail.is-lit,
 .scene3d__labels.is-exploded .scene3d__label.scene3d__label--detail { opacity: 1; }
 .scene3d__labels.is-exploded .scene3d__label.scene3d__label--detail.is-dim { opacity: 0.35; }
+
+.subhead { margin: 18px 0 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--oc-white); }
+.row-gap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row-gap input { flex: 1 1 140px; min-width: 0; }

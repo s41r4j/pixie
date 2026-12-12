@@ -4,6 +4,8 @@ description = "Agent tools (BUILD-SPEC §5): shell, files, web, device, note; th
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
 
 [dependencies]
 pixie-core.workspace = true
