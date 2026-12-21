@@ -148,7 +148,7 @@ jobs:
           fi
           ls -la out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Pixie-macOS
           path: out/*
@@ -185,7 +185,7 @@ jobs:
           for f in target/release/bundle/nsis/*-setup.exe.sig; do [ -f "$f" ] && cp "$f" out/Pixie-Windows-x64-setup.exe.sig; done
           ls -la out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Pixie-Windows
           path: out/*
@@ -225,7 +225,7 @@ jobs:
           for f in target/release/bundle/appimage/*.AppImage.sig; do [ -f "$f" ] && cp "$f" out/Pixie-Linux-x64.AppImage.sig; done
           ls -la out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Pixie-Linux
           path: out/*
