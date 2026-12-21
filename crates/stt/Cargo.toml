@@ -8,7 +8,7 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
-libloading = "0.8"
+libloading = "0.9"
 serde_json.workspace = true
 
 [dev-dependencies]
