@@ -2,12 +2,13 @@
 // Generates resources/manifest.json (with --manifest, only if absent) and original
 // placeholder media for every manifest file that does not exist yet.
 //
-// Never overwrites: drop real media into resources/ and it is left alone.
+// Existing media is preserved unless the bundled acoustic cues are explicitly refreshed.
 // All placeholders are synthesized here (tones, gradients, a blank clip). Fonts are the
 // upstream OFL releases from github.com/google/fonts.
 //
 //   node scripts/gen-placeholders.mjs            # fill in missing files
-//   node scripts/gen-placeholders.mjs --manifest # also (re)create manifest.json if absent
+//   node scripts/gen-placeholders.mjs --manifest # also create manifest.json if absent
+//   node scripts/gen-placeholders.mjs --refresh-acoustic # rebuild the bundled acoustic cues
 
 import { existsSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -149,29 +150,86 @@ function noise(seed, dur, { amp = 0.12, smooth = 0.9, loop = false, decay = 4 } 
 
 const N = (semi) => 440 * 2 ** ((semi - 9) / 12 + 1); // semitones from C5
 
+// A muted wooden bar or string strike, with a short resonant body and a felt transient.
+const D4 = 293.665;
+const FS4 = 369.994;
+const A4 = 440;
+const acousticCues = {
+  "agent-launch": [[D4, 0, 0.21, 0.143], [A4, 0.07, 0.27, 0.127]],
+  "agent-close": [[A4, 0, 0.15, 0.09], [D4, 0.058, 0.205, 0.115]],
+  "agent-done": [[D4, 0, 0.28, 0.13], [FS4, 0.08, 0.29, 0.12], [A4, 0.17, 0.36, 0.15]],
+  "agent-needs-you": [[FS4, 0, 0.19, 0.16], [A4, 0.125, 0.30, 0.18]],
+  "nope": [[D4, 0, 0.15, 0.12], [D4 * 0.75, 0.085, 0.20, 0.14]],
+  "badge-pop": [[FS4, 0, 0.16, 0.095]],
+  "target-ping": [[A4, 0, 0.16, 0.079]],
+  "gel-pop": [[D4, 0, 0.10, 0.10]],
+};
+
+const acousticTextures = {
+  "paper-place": [0.145, 0.093, 0.89],
+  "type-keys": [0.062, 0.112, 0.90],
+  "whoosh": [0.21, 0.078, 0.965],
+};
+
+function acousticTone(notes, seed, variant) {
+  const end = Math.max(...notes.map(([, start, duration]) => start + duration));
+  const output = new Float32Array(Math.ceil(end * RATE) + 64);
+  const random = rng(seed);
+  for (const [pitch, start, duration, amplitude] of notes) {
+    const offset = Math.round(start * RATE);
+    const length = Math.round(duration * RATE);
+    const frequency = pitch * (1 + (variant - 1) * 0.022);
+    let felt = 0;
+    for (let i = 0; i < length; i++) {
+      const time = i / RATE;
+      const phase = 2 * Math.PI * frequency * time;
+      const attack = Math.min(1, time / 0.007);
+      const release = Math.min(1, (length - i) / (0.022 * RATE));
+      const body = Math.sin(phase) * Math.exp(-4.6 * time / duration);
+      const wood = 0.21 * Math.sin(2.75 * phase) * Math.exp(-11 * time / duration)
+        + 0.08 * Math.sin(4.91 * phase) * Math.exp(-20 * time / duration);
+      felt = 0.91 * felt + 0.09 * (random() * 2 - 1);
+      const strike = 0.21 * felt * Math.exp(-time / 0.012);
+      output[offset + i] += amplitude * attack * release * (body + wood + strike);
+    }
+  }
+  return output;
+}
+
+function acousticTexture(seed, [duration, gain, smoothing], variant) {
+  const random = rng(seed);
+  const length = Math.round(duration * RATE);
+  const output = new Float32Array(length);
+  let texture = 0;
+  for (let i = 0; i < length; i++) {
+    const t = i / RATE;
+    const attack = Math.min(1, t / (duration * 0.22));
+    const release = Math.min(1, (duration - t) / 0.018);
+    texture = smoothing * texture + (1 - smoothing) * (random() * 2 - 1);
+    const body = Math.sin(2 * Math.PI * (136 + variant * 9) * t) * Math.exp(-t / 0.025);
+    output[i] = gain * attack * release * (2.8 * texture * Math.exp(-3 * t / duration) + 0.32 * body);
+  }
+  return output;
+}
+
 function soundFor(slot, variant) {
   const v = variant - 1, seed = hash(slot) + variant;
+  if (Object.hasOwn(acousticCues, slot)) return acousticTone(acousticCues[slot], seed, variant);
+  if (Object.hasOwn(acousticTextures, slot)) return acousticTexture(seed, acousticTextures[slot], variant);
   switch (slot) {
-    case "agent-launch": return tones([[N(0), 0, 0.12], [N(7), 0.09, 0.22]]);
-    case "agent-done": return tones([[N(0), 0, 0.15], [N(4), 0.08, 0.15], [N(7), 0.16, 0.35]]);
-    case "agent-needs-you": return tones([[N(4), 0, 0.18], [N(0), 0.16, 0.3]]);
-    case "agent-close": return tones([[N(7), 0, 0.1], [N(0), 0.08, 0.2]], { amp: 0.25 });
     case "clicky-question": return tones([[N(0), 0, 0.12], [N(5), 0.1, 0.2]]);
     case "clicky-surprised": return tones([[N(-5), 0, 0.08], [N(9), 0.06, 0.25]]);
     case "tada": return tones([[N(0 + v), 0, 0.12], [N(4 + v), 0.1, 0.12], [N(7 + v), 0.2, 0.12], [N(12 + v), 0.3, 0.5]]);
-    case "nope": return tones([[N(-12 - v), 0, 0.12], [N(-13 - v), 0.14, 0.2]], { harm: 0.5 });
     case "ding": return tones([[N(12 + 3 * v), 0, 0.6]], { decay: 5 });
     case "sparkle": return tones([0, 1, 2, 3].map((k) => [N(19 + k * 2 + v), k * 0.05, 0.25]), { amp: 0.2 });
-    case "target-ping": return tones([[N(14 + v * 2), 0, 0.35]], { harm: 0, decay: 8 });
-    case "badge-pop": case "gel-pop": return tones([[N(7 + v * 3), 0, 0.07]], { decay: 4, harm: 0.3 });
     case "boing": return tones(Array.from({ length: 8 }, (_, k) => [N(-5 + Math.round(4 * Math.sin(k)) + v), k * 0.04, 0.08]), { amp: 0.25 });
     case "build-3d": return tones([[N(-7 + v * 2), 0, 0.1], [N(v * 2), 0.07, 0.15]], { harm: 0.4 });
     case "home-reveal": case "reveal-boot": return tones([[N(-12), 0, 0.6], [N(-5), 0.15, 0.6], [N(0), 0.3, 0.8]], { amp: 0.25, decay: 3 });
     case "hatching": return noise(seed, 0.8, { smooth: 0.5, decay: 2 });
-    case "whoosh": case "slide": return noise(seed, 0.35 + 0.05 * v, { smooth: 0.97, amp: 0.25, decay: 3 });
-    case "paper-place": case "photo-drop": case "sticky-press": case "stamp": case "page-clear":
+    case "slide": return noise(seed, 0.35 + 0.05 * v, { smooth: 0.97, amp: 0.25, decay: 3 });
+    case "photo-drop": case "sticky-press": case "stamp": case "page-clear":
       return noise(seed, 0.15, { smooth: 0.8, amp: 0.3, decay: 10 });
-    case "pen-flick": case "highlighter": case "type-keys": case "enter":
+    case "pen-flick": case "highlighter": case "enter":
       return noise(seed, 0.08, { smooth: 0.4, amp: 0.2, decay: 12 });
     default:
       if (slot.endsWith("-bed")) return noise(seed, 3.0, { smooth: slot.startsWith("eraser") ? 0.6 : 0.85, amp: 0.05, loop: true });
@@ -326,17 +384,21 @@ if (process.argv.includes("--manifest") && !existsSync(MANIFEST)) {
 }
 
 const manifest = JSON.parse(readFileSync(MANIFEST, "utf8"));
+const refreshAcoustic = process.argv.includes("--refresh-acoustic");
 let made = 0;
 for (const kind of ["sounds", "icons", "videos", "fonts"]) {
   for (const [slot, entry] of Object.entries(manifest[kind] ?? {})) {
+    const refresh = refreshAcoustic && kind === "sounds"
+      && (Object.hasOwn(acousticCues, slot) || Object.hasOwn(acousticTextures, slot));
+    if (refreshAcoustic && !refresh) continue;
     for (const rel of entry.files) {
-      if (existsSync(join(ROOT, rel))) continue;
+      if (!refresh && existsSync(join(ROOT, rel))) continue;
       await makeFile(rel, slot);
       if (existsSync(join(ROOT, rel))) { made++; console.log(`  + ${rel}`); }
     }
   }
 }
 for (const lic of ["fonts/OFL-Barlow.txt", "fonts/OFL-PatrickHand.txt"]) {
-  if (!existsSync(join(ROOT, lic))) await makeFile(lic, "");
+  if (!refreshAcoustic && !existsSync(join(ROOT, lic))) await makeFile(lic, "");
 }
-console.log(`placeholders: ${made} file(s) generated; existing files left untouched.`);
+console.log(refreshAcoustic ? `acoustic cues: ${made} file(s) refreshed.` : `placeholders: ${made} file(s) generated; existing files left untouched.`);

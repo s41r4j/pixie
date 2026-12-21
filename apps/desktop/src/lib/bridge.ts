@@ -205,6 +205,8 @@ export interface MemoryNote {
   last_used: number;
 }
 
+export type VoiceTone = "normal" | "thinking" | "happy" | "excited" | "serious";
+
 export interface Settings {
   deepseek_key: string;
   anthropic_key: string;
@@ -216,6 +218,7 @@ export interface Settings {
   voice_id: string;
   speech_rate: number;
   voice_engine: string;
+  caramel_voice: string;
   /** "auto", "pixie" (Pixie's own speech to text) or "system". */
   stt_engine: string;
   /** With Pixie's engine: words go into the field as they're spoken. */
@@ -372,6 +375,17 @@ export const api = {
   openChats: (id?: string) => invoke<void>("open_chats", { id }),
   talkStop: () => invoke<void>("talk_stop"),
   voiceStatus: () => invoke<{ supported?: boolean; installed: boolean; ready: boolean; installing: boolean; voices: { id: number; name: string; description: string }[]; done: number; total: number }>("voice_status"),
+  caramelStatus: () => invoke<{
+    supported: boolean;
+    installed: boolean;
+    desktop: boolean;
+    failed: boolean;
+    download: { available: boolean; installing: boolean; done: number; total: number; error: string | null };
+  }>("caramel_status"),
+  caramelInstall: () => invoke<void>("caramel_install"),
+  caramelCancel: () => invoke<void>("caramel_cancel"),
+  caramelRetry: () => invoke<void>("caramel_retry"),
+  voiceStop: () => invoke<void>("voice_stop"),
   voiceInstall: () => invoke<void>("voice_install"),
   sttStatus: () => invoke<SttStatus>("stt_status"),
   sttInstall: () => invoke<void>("stt_install"),
@@ -423,7 +437,7 @@ export const api = {
   setSettings: (patch: Partial<Settings>) => invoke<SettingsView>("settings_set", { patch }),
   providerTest: () => invoke<string>("provider_test"),
   voices: () => invoke<{ voices: Voice[]; default: string }>("voices"),
-  voiceTest: (text?: string) => invoke<void>("voice_test", { text }),
+  voiceTest: (text?: string, tone?: VoiceTone) => invoke<void>("voice_test", { text, tone }),
   onboardingDone: () => invoke<void>("onboarding_done"),
   status: () =>
     invoke<{ helper: boolean; provider: string | null; browser: boolean; connectors: string[]; data_dir: string; version: string }>(

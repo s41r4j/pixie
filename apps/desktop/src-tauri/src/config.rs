@@ -25,9 +25,10 @@ pub struct Settings {
     pub provider: String,
     pub voice_id: String,
     pub speech_rate: f64,
-    /// "kokoro" (natural, local) or "apple".
+    /// "kokoro", "caramel", or "apple" (system voice).
     pub voice_engine: String,
     pub kokoro_voice: i32,
+    pub caramel_voice: String,
     pub voice_speed: f64,
     /// Natural voice level: "quiet", "normal" or "loud" (leveled to speech loudness in the voice server).
     pub voice_loudness: String,
@@ -143,6 +144,7 @@ impl Default for Settings {
             speech_rate: 0.52,
             voice_engine: "kokoro".into(),
             kokoro_voice: 3,
+            caramel_voice: crate::caramel::FEMALE.into(),
             voice_speed: 1.0,
             voice_loudness: "normal".into(),
             speak_answers: true,

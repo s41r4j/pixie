@@ -17,8 +17,11 @@ All media is loaded by **slot name** through `manifest.json`; code never hardcod
 
 Drop a file at the same path (or point the manifest at a new one). No code changes.
 Sounds and icons come from Pixie's own design packs (original work; the source packs are kept
-outside the repo). Videos are still placeholders from
-`npm run placeholders` (`scripts/gen-placeholders.mjs`). The script never overwrites existing files. Fonts are the upstream OFL releases
+outside the repo). The bundled acoustic cues are synthesized in
+`scripts/gen-placeholders.mjs`. Run `node scripts/gen-placeholders.mjs --refresh-acoustic`
+to regenerate the notch, agent and movement WAV files in the existing manifest slots.
+The regular `npm run placeholders` command fills in missing media and preserves existing
+files. Fonts are the upstream OFL releases
 (IBM Plex Mono, VT323, Press Start 2P, Patrick Hand) from github.com/google/fonts, licences in `fonts/OFL-*.txt`.
 
 Do not copy media from other products into this folder; use originals or CC0 sources.

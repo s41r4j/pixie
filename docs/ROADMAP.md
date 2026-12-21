@@ -45,6 +45,8 @@ The rounds below marked 0.7.8 to 0.7.17 were local test builds; they ship togeth
 - [x] **0.8.2: pointing you can trust**: marks land on the right control (points vs pixels, OCR-tolerant names, browser pages listed) and appear as their words are spoken; the 3D view closes on a click outside and is far lighter on the computer; the update box fills; an update window shows what's new and asks before installing (all platforms); stability: permissions survive updates (self-signed releases), dictation falls back to the clipboard, a slow app can't stall the helper, locks survive a panic. Next: check it live in Chrome, Safari and Electron apps.
 - [x] **0.8.3: ready-made 3D models**: 41 models from code with named parts (servers and network gear, computers and their insides, buildings, vehicles), used for network and system diagrams; a press kit on the website; welcome-screen fixes. Next: check the model picks them well in real answers.
 - [x] **0.8.4: jobs that run on their own and fail clearly**: routines (`routines.rs`, Settings → Routines), Retry and plain error messages on jobs, a 30-minute idle stop, a measured speed (Settings → About → Speed), approvals remembered for 5 minutes, a stronger shell-guard, 18 playbooks. Not yet tried on a real machine; see docs/COMPARISON.md for the side-by-side test plan. Next: marks that stay with the page when it scrolls, more languages for Pixie's own speech to text.
+- [x] **0.8.5: Caramel-2 voice and softer sounds**: an optional on-device English voice on Apple Silicon,
+  downloaded on first use, and new interface sounds.
 - [ ] Faster update downloads (28 MB came at about 125 KB/s from GitHub here, the same as curl): per-architecture Mac updates (about half the size), a faster mirror, and logging the download speed.
 - [ ] Try the Windows build on a real PC (voice, OCR, UI Automation, clicks) and the Linux AppImage,
   then turn 🧪 into ✅ in CHECKLIST.md.
@@ -382,6 +384,9 @@ step if more is needed: fewer or shorter tool schemas for voice (draw's schema, 
 tools as one).
 
 ## Next idea: Codex, Claude Code and opencode as Pixie's model
+
+*History: all three can be the model since 0.8.4 (see the changelog). The notes below are from
+before that.*
 
 **Why.** Today Pixie needs an API key (Claude, OpenAI or DeepSeek). Many people already pay for a
 Codex (ChatGPT), Claude Code (Claude Pro/Max) or opencode subscription, or want it free: opencode

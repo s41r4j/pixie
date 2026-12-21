@@ -245,7 +245,7 @@ if ($("#log")) (() => {
 /* ---------- changelog from CHANGELOG.md ---------- */
 const inl = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
 fetch("CHANGELOG.md").then(r => r.text()).then(md => {
-  const parts = md.split(/^## /m).slice(1);
+  const parts = md.split(/^## /m).slice(1).filter(p => !/^Unreleased(?:\s|$)/i.test(p));
   $("#log").innerHTML = parts.map((p, i) => {
     const [head, ...rest] = p.split("\n"); const [v, date] = head.split(/\s+[·-]\s+/);
     const items = rest.filter(l => l.startsWith("- ")).map(l => `<li>${inl(l.slice(2))}</li>`).join("");

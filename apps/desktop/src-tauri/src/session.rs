@@ -734,7 +734,11 @@ async fn run_turn(app: AppHandle, n: u64, text: String, capture: Option<oneshot:
         input.env.screens = [input.env.screens.as_str(), desktops.as_str()].iter().filter(|l| !l.is_empty()).copied().collect::<Vec<_>>().join(" ");
     }
     // Stable system prompt (cached); the time, front app and screen lead the newest message.
-    let system = prompt::assemble(&input);
+    let mut system = prompt::assemble(&input);
+    let expressive = !text_reply && st.settings.lock().is_ok_and(|s| s.speak_answers && s.voice_engine == "caramel");
+    if expressive {
+        system.push_str("\n\nVOICE DELIVERY\nWhen a point benefits from a distinct delivery, start that sentence with one hidden tone tag. Use [[tone happy]] for warm confirmations, [[tone thinking]] for uncertainty or reflection, [[tone serious]] for caution or bad news, and [[tone excited]] sparingly for a genuine celebration. Use [[tone normal]] for a neutral point when needed. Leave ordinary instructions and explanations neutral. Change tone at the next point, before its first word. Write the actual words after the tag and keep any pointer or drawing marks with those words.");
+    }
     let now_context = prompt::context(&input);
     let mut content = vec![];
     // Numbers in marks are read off the screenshot when the model sees one.
@@ -1027,7 +1031,12 @@ pub fn spawn_event_pump(app: AppHandle) {
                 "level" => emit(&app, Event::new("mic.level", data)),
                 "partial" => emit(&app, Event::new("mic.partial", data)),
                 "speak_start" => {
-                    crate::narrate::started(&app, data["id"].as_str().unwrap_or(""));
+                    let id = data["id"].as_str().unwrap_or("");
+                    if data["phrase_cues"] == true {
+                        crate::narrate::ended(&app, id);
+                    } else {
+                        crate::narrate::started(&app, id);
+                    }
                     emit(&app, Event::new("speech.start", data));
                 }
                 "speak_word" => {

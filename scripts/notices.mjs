@@ -167,6 +167,14 @@ packages and ${packages.filter((p) => p.kind === "crate").length} Rust crates.
   natural voice. Pixie doesn't ship them: it downloads them from sherpa-onnx's GitHub releases
   when you ask for the natural voice (Settings → Voice). Pixie's voice server includes
   sherpa-onnx's C API header (Apache-2.0).
+- **Caramel-2** (Apache-2.0, Cloudy Softwares Inc.), distilled from **VoxCPM2** by
+  OpenBMB (Apache-2.0), is an optional English voice for Apple Silicon. Pixie downloads the
+  model from https://huggingface.co/naklecha/caramel-2. The upstream licence and attribution
+  are included in [LICENSE](resources/caramel/LICENSE) and [NOTICE](resources/caramel/NOTICE). Its
+  runtime, a separate download, contains Python (PSF-2.0), MLX, NumPy, SciPy, SoundFile with
+  libsndfile (LGPL-2.1-or-later, https://github.com/libsndfile/libsndfile), Tokenizers and their
+  dependencies. Their licence texts travel in that download, in \`runtime/caramel-licenses/\` and
+  next to each package.
 - The **streaming Zipformer** English speech model (Apache-2.0, k2-fsa icefall, packaged by
   csukuangfj): Pixie's own speech to text. Not shipped either: downloaded from Hugging Face when
   you ask for it (Settings → Voice), and run through sherpa-onnx.

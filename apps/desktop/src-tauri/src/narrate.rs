@@ -9,6 +9,7 @@
 //! "this is the Download button [[point e5]]" points as "Download" is said, not at the sentence's
 //! start. When nothing is spoken (a typed answer, voice off) they run at once.
 
+use crate::caramel::Tone;
 use pixie_core::sync::LockOk;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -132,7 +133,9 @@ impl Filter {
                 Some(close) => {
                     let inner = self.pending[open + 2..open + close].to_string();
                     out.push_str(&self.pending[..open]);
-                    if let Some(m) = parse(&inner) {
+                    if let Some(tone) = Tone::marker(&inner) {
+                        out.push(tone);
+                    } else if let Some(m) = parse(&inner) {
                         out.push(char::from_u32(BASE + self.marks.len() as u32).unwrap_or(' '));
                         self.marks.push(m);
                     }
@@ -155,7 +158,8 @@ impl Filter {
 
     /// Whatever is still held back at the end of the answer.
     pub fn finish(&mut self) -> String {
-        std::mem::take(&mut self.pending)
+        let tail = std::mem::take(&mut self.pending);
+        if tail.starts_with("[[tone ") { String::new() } else { tail }
     }
 }
 
@@ -167,7 +171,7 @@ fn indexes(s: &str) -> Vec<usize> {
 
 /// `s` without stand-ins.
 pub fn clean(s: &str) -> String {
-    s.chars().filter(|c| !(BASE..BASE + 0x1000).contains(&(*c as u32))).collect()
+    s.chars().filter(|c| !(BASE..BASE + 0x1000).contains(&(*c as u32)) && Tone::from_marker(*c).is_none()).collect()
 }
 
 /// A whole answer without its marks (for history, the chat log and the final text).
@@ -183,12 +187,13 @@ pub fn strip(s: &str) -> String {
 }
 
 /// A whole line's text without marks, and its marks with their places (for the `say` tool).
-pub fn split(s: &str) -> (String, Vec<Placed>) {
+pub fn split(s: &str) -> (String, Vec<Placed>, Tone) {
     let mut f = Filter::default();
     let mut out = f.push(s);
     out.push_str(&f.finish());
     let marks = placed(&out, &f.marks);
-    (clean(&out).replace("  ", " ").trim().to_string(), marks)
+    let tone = out.chars().find_map(Tone::from_marker).unwrap_or_default();
+    (clean(&out).replace("  ", " ").trim().to_string(), marks, tone)
 }
 
 /// Just the marks, in order.
@@ -228,7 +233,8 @@ pub fn placed(raw: &str, marks: &[Mark]) -> Vec<Placed> {
                     out.push(Placed { mark: m.clone(), after_words: count_words(&before) });
                 }
             }
-            None => before.push(c),
+            None if Tone::from_marker(c).is_none() => before.push(c),
+            None => {},
         }
     }
     out
@@ -428,6 +434,18 @@ mod tests {
             assert_eq!(f.marks.len(), 2);
             assert_eq!(f.marks[1].target, "Save");
         }
+    }
+
+    #[test]
+    fn streamed_tones_are_hidden_and_preserve_pointer_marks() {
+        let mut filter = Filter::default();
+        let mut text = filter.push("[[tone hap");
+        text.push_str(&filter.push("py]] Looks good [[point e12]]. [[tone serious]] Save a copy."));
+        assert_eq!(text.chars().filter_map(Tone::from_marker).collect::<Vec<_>>(), [Tone::Happy, Tone::Serious]);
+        assert_eq!(strip("[[tone happy]] Looks good [[point e12]]. [[tone serious]] Save a copy."), "Looks good. Save a copy.");
+        assert_eq!(placed(&text, &filter.marks)[0].after_words, 2);
+        assert_eq!(split("[[tone thinking]] Let me check.").2, Tone::Thinking);
+        assert_eq!(strip("I'm checking. [[tone ser"), "I'm checking.");
     }
 
     #[test]

@@ -17,6 +17,14 @@ packages and 572 Rust crates.
   natural voice. Pixie doesn't ship them: it downloads them from sherpa-onnx's GitHub releases
   when you ask for the natural voice (Settings → Voice). Pixie's voice server includes
   sherpa-onnx's C API header (Apache-2.0).
+- **Caramel-2** (Apache-2.0, Cloudy Softwares Inc.), distilled from **VoxCPM2** by
+  OpenBMB (Apache-2.0), is an optional English voice for Apple Silicon. Pixie downloads the
+  model from https://huggingface.co/naklecha/caramel-2. The upstream licence and attribution
+  are included in [LICENSE](resources/caramel/LICENSE) and [NOTICE](resources/caramel/NOTICE). Its
+  runtime, a separate download, contains Python (PSF-2.0), MLX, NumPy, SciPy, SoundFile with
+  libsndfile (LGPL-2.1-or-later, https://github.com/libsndfile/libsndfile), Tokenizers and their
+  dependencies. Their licence texts travel in that download, in `runtime/caramel-licenses/` and
+  next to each package.
 - The **streaming Zipformer** English speech model (Apache-2.0, k2-fsa icefall, packaged by
   csukuangfj): Pixie's own speech to text. Not shipped either: downloaded from Hugging Face when
   you ask for it (Settings → Voice), and run through sherpa-onnx.
@@ -176,7 +184,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 - chevrotain-allstar 0.3.1 (npm, MIT): Copyright 2022 TypeFox GmbH
 - colorchoice 1.0.5 (crates.io, MIT OR Apache-2.0): Copyright (c) Individual contributors
 - concurrent-queue 2.5.0 (crates.io, Apache-2.0 OR MIT): by Stjepan Glavina <stjepang@gmail.com>
-- cookie 0.18.2 (crates.io, MIT OR Apache-2.0): Copyright (c) 2017 Sergio Benitez; Copyright (c) 2014 Alex Crichton
+- cookie 0.18.4 (crates.io, MIT OR Apache-2.0): Copyright (c) 2017 Sergio Benitez; Copyright (c) 2014 Alex Crichton
 - core_detect 1.0.0 (crates.io, MIT/Apache-2.0): Copyright (c) 2017-2020 The Rust Project Developers
 - core-foundation 0.10.1 (crates.io, MIT OR Apache-2.0): Copyright (c) 2012-2013 Mozilla Foundation
 - core-foundation 0.9.4 (crates.io, MIT OR Apache-2.0): Copyright (c) 2012-2013 Mozilla Foundation
@@ -222,7 +230,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 - foreign-types 0.5.0 (crates.io, MIT/Apache-2.0): Copyright (c) 2017 The foreign-types Developers
 - foreign-types-macros 0.2.4 (crates.io, MIT/Apache-2.0): Copyright (c) 2017 The foreign-types Developers
 - foreign-types-shared 0.3.1 (crates.io, MIT/Apache-2.0): Copyright (c) 2017 The foreign-types Developers
-- form_urlencoded 1.2.2 (crates.io, MIT OR Apache-2.0): Copyright (c) 2013-2016 The rust-url developers
+- form_urlencoded 1.2.3 (crates.io, MIT OR Apache-2.0): Copyright (c) 2013-2016 The rust-url developers
 - futures-channel 0.3.34 (crates.io, MIT OR Apache-2.0): Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
 - futures-core 0.3.34 (crates.io, MIT OR Apache-2.0): Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
 - futures-executor 0.3.34 (crates.io, MIT OR Apache-2.0): Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
@@ -357,7 +365,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 - serde_core 1.0.229 (crates.io, MIT OR Apache-2.0): by Erick Tryzelaar <erick.tryzelaar@gmail.com>
 - serde_derive 1.0.229 (crates.io, MIT OR Apache-2.0): by Erick Tryzelaar <erick.tryzelaar@gmail.com>
 - serde_derive_internals 0.29.1 (crates.io, MIT OR Apache-2.0): by Erick Tryzelaar <erick.tryzelaar@gmail.com>
-- serde_json 1.0.154 (crates.io, MIT OR Apache-2.0)
+- serde_json 1.0.157 (crates.io, MIT OR Apache-2.0)
 - serde_repr 0.1.21 (crates.io, MIT OR Apache-2.0): by David Tolnay <dtolnay@gmail.com>
 - serde_spanned 0.6.9 (crates.io, MIT OR Apache-2.0): Copyright (c) Individual contributors
 - serde_spanned 1.1.2 (crates.io, MIT OR Apache-2.0): Copyright (c) Individual contributors
@@ -416,7 +424,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 - typeid 1.0.3 (crates.io, MIT OR Apache-2.0): by David Tolnay <dtolnay@gmail.com>
 - unicode-ident 1.0.27 (crates.io, (MIT OR Apache-2.0) AND Unicode-3.0): by David Tolnay <dtolnay@gmail.com>
 - unicode-segmentation 1.13.3 (crates.io, MIT OR Apache-2.0): Copyright (c) 2015 The Rust Project Developers
-- url 2.5.8 (crates.io, MIT OR Apache-2.0): Copyright (c) 2013-2025 The rust-url developers
+- url 2.5.9 (crates.io, MIT OR Apache-2.0): Copyright (c) 2013-2025 The rust-url developers
 - urlencoding 2.1.3 (crates.io, MIT): © 2016 Bertram Truong; © 2021 Kornel Lesiński
 - utf_types 1.0.0 (crates.io, Apache-2.0 OR MIT): Copyright Mozilla Foundation
 - utf8_iter 1.1.0 (crates.io, Apache-2.0 OR MIT): Copyright Mozilla Foundation
@@ -747,7 +755,7 @@ MIT License
 - color_quant 1.1.0 (crates.io, MIT): Copyright (c) 2016 PistonDevelopers
 - combine 4.6.9 (crates.io, MIT): Copyright (c) 2015 Markus Westerlind
 - cross-env 7.0.3 (npm, MIT): Copyright (c) 2017 Kent C. Dodds
-- cross-spawn 7.0.6 (npm, MIT): Copyright (c) 2018 Made With MOXY Lda <hello@moxy.studio>
+- cross-spawn 7.1.2 (npm, MIT): Copyright (c) 2018 Made With MOXY Lda <hello@moxy.studio>
 - crossbeam-channel 0.5.17 (crates.io, MIT OR Apache-2.0): Copyright (c) 2019 The Crossbeam Project Developers
 - crossbeam-utils 0.8.23 (crates.io, MIT OR Apache-2.0): Copyright (c) 2019 The Crossbeam Project Developers
 - crunchy 0.2.4 (crates.io, MIT): Copyright 2017-2023 Eira Fransham.
@@ -956,7 +964,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 - chevrotain 11.0.3 (npm, Apache-2.0): copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - claxon 0.4.3 (crates.io, Apache-2.0): copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - cpal 0.15.3 (crates.io, Apache-2.0): copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
-- dompurify 3.4.17 (npm, (MPL-2.0 OR Apache-2.0)): copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
+- dompurify 3.5.2 (npm, (MPL-2.0 OR Apache-2.0)): copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - gethostname 1.1.0 (crates.io, Apache-2.0): copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - hound 3.5.1 (crates.io, Apache-2.0): copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - moxcms 0.8.1 (crates.io, BSD-3-Clause OR Apache-2.0): copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright 2024 Radzivon Bartoshyk
@@ -4395,7 +4403,7 @@ THE SOFTWARE.
 
 ### BSD-3-Clause (1 package)
 
-- source-map-js 1.2.2 (npm, BSD-3-Clause): Copyright (c) 2009-2011, Mozilla Foundation and contributors
+- source-map-js 1.3.0 (npm, BSD-3-Clause): Copyright (c) 2009-2011, Mozilla Foundation and contributors
 
 <details><summary>Licence text</summary>
 

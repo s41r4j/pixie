@@ -246,12 +246,12 @@ impl Host for AppHost {
             "delegate" => crate::acp::call_delegate(app, ctx, input).await,
             "say" => {
                 // A line may carry marks ([[circle e12]]) drawn as it's spoken.
-                let (text, marks) = crate::narrate::split(s(input, "text"));
+                let (text, marks, tone) = crate::narrate::split(s(input, "text"));
                 let id = format!("say-{}", rand::random::<u32>());
                 emit(app, Event::new("speech.segment", json!({ "id": id, "text": text, "job": job })));
                 if st.settings.lock().map(|s| s.speak_answers).unwrap_or(true) {
                     crate::narrate::on_start_of(&id, &text, marks);
-                    speech::speak(app, &id, &text);
+                    speech::speak_with_tone(app, &id, &text, tone);
                 } else {
                     crate::narrate::run(app, crate::narrate::marks_of(marks));
                 }

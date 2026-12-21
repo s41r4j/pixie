@@ -333,7 +333,7 @@ function SpeechEngine({ view, onSaved }: { view: SettingsView | null; onSaved: (
         </button>
         <button className={`choice ${engine === "system" ? "choice--on" : ""}`} onClick={() => save({ stt_engine: "system" })}>
           <b>System speech to text</b>
-          <span>{OS === "linux" ? "Linux has none of its own, so Pixie can't hear you with this." : `${system} recogniser. Nothing to download; the text goes in when you stop.`}</span>
+          <span>{OS === "linux" ? "Linux has none of its own, so Pixie can't hear you with this." : `${system} recogniser. Nothing to download; the text goes in when you stop.${OS === "mac" ? " Some languages are recognised by Apple's online service." : ""}`}</span>
         </button>
       </div>
       {engine !== "system" && st && !st.installed && (
@@ -374,42 +374,128 @@ function SpeechEngine({ view, onSaved }: { view: SettingsView | null; onSaved: (
   );
 }
 
+const TONE_PREVIEWS = {
+  normal: { label: "Neutral", text: "The download button is on the right." },
+  thinking: { label: "Thoughtful", text: "Hmm, let me check what changed." },
+  happy: { label: "Warm", text: "That worked. You're all set." },
+  excited: { label: "Excited", text: "We did it! Everything is ready." },
+  serious: { label: "Serious", text: "Before continuing, make a copy of the original file." },
+} as const;
+
 function VoicePanel({ view, onSaved }: { view: SettingsView | null; onSaved: (v: SettingsView) => void }) {
   const [voices, setVoices] = useState<Voice[]>([]);
   const [def, setDef] = useState("");
   const [vs, setVs] = useState<Awaited<ReturnType<typeof api.voiceStatus>> | null>(null);
+  const [caramel, setCaramel] = useState<Awaited<ReturnType<typeof api.caramelStatus>> | null>(null);
+  const [voiceError, setVoiceError] = useState("");
+  const [previewTone, setPreviewTone] = useState<keyof typeof TONE_PREVIEWS>("happy");
+  const reloadCaramel = () => api.caramelStatus().then(setCaramel).catch(() => {});
   useEffect(() => {
     api.voices().then((v) => {
       setVoices(v.voices);
       setDef(v.default);
     }).catch(() => {});
-    const load = () => api.voiceStatus().then(setVs).catch(() => {});
+    const load = () => {
+      void api.voiceStatus().then(setVs).catch(() => {});
+      void reloadCaramel();
+    };
     load();
-    const t = setInterval(() => document.visibilityState === "visible" && load(), 2500);
+    const t = setInterval(() => document.visibilityState === "visible" && load(), 1000);
     return () => clearInterval(t);
   }, []);
   const s = view?.settings;
-  const natural = (s?.voice_engine ?? "kokoro") !== "apple" && vs?.supported !== false;
+  const selectedCaramel = s?.voice_engine === "caramel" && caramel?.supported === true;
+  const natural = s?.voice_engine !== "caramel" && s?.voice_engine !== "apple" && vs?.supported !== false;
+  const download = caramel?.download;
+  const gb = (bytes: number) => (bytes / 1e9).toFixed(2);
   const lang = navigator.language.slice(0, 2);
   const mine = voices.filter((v) => v.language.startsWith(lang));
   const sorted = [...mine].sort((a, b) => ({ premium: 0, enhanced: 1, default: 2 })[a.quality] - ({ premium: 0, enhanced: 1, default: 2 })[b.quality]);
   const save = (patch: Partial<SettingsT>) => api.setSettings(patch).then(onSaved);
+  const installCaramel = async () => {
+    setVoiceError("");
+    try {
+      await api.caramelInstall();
+      await reloadCaramel();
+    } catch (error) {
+      setVoiceError(String(error));
+    }
+  };
+  const selectCaramel = async () => {
+    setVoiceError("");
+    try {
+      await save({ voice_engine: "caramel" });
+      if (!caramel?.installed) await installCaramel();
+    } catch (error) {
+      setVoiceError(String(error));
+    }
+  };
+  const previewCaramel = async (voice?: string) => {
+    setVoiceError("");
+    try {
+      if (voice) await save({ caramel_voice: voice });
+      await api.caramelRetry();
+      await api.voiceTest(TONE_PREVIEWS[previewTone].text, previewTone);
+    } catch (error) {
+      setVoiceError(String(error));
+    }
+  };
   return (
     <div className="stack-gap">
       <div className="choice-cards choice-cards--2" data-sid="voice_engine">
         <button className={`choice ${natural ? "choice--on" : ""}`} disabled={vs?.supported === false} onClick={() => save({ voice_engine: "kokoro" })}>
-          <b>Natural voice</b>
+          <b>Kokoro</b>
           <span>{vs?.supported === false ? "Mac only for now" : vs?.installed ? (vs.ready ? "Ready · runs on this Mac, offline" : "Starting…") : vs?.installing ? "Downloading…" : "Not downloaded yet"}</span>
         </button>
-        <button className={`choice ${!natural ? "choice--on" : ""}`} onClick={() => save({ voice_engine: "apple" })}>
+        <button className={`choice ${!natural && !selectedCaramel ? "choice--on" : ""}`} onClick={() => save({ voice_engine: "apple" })}>
           <b>System voice</b>
           <span>The {IS_MAC ? "macOS" : OS === "windows" ? "Windows" : "system"} voice you pick below. Nothing to download.</span>
         </button>
+        {caramel?.supported && (
+          <button className={`choice ${selectedCaramel ? "choice--on" : ""}`} disabled={!caramel.installed && !download?.available} onClick={selectCaramel}>
+            <b>Caramel-2</b>
+            <span>{caramel.installed
+              ? caramel.desktop ? "English · Desktop model available in this dev build" : "English · runs offline"
+              : download?.available ? `English · ${gb(download.total)} GB download` : "Available in Pixie release builds"}</span>
+          </button>
+        )}
       </div>
-      {natural && <VoiceDownload />}
-      {natural && vs?.installed && (
+      {selectedCaramel && download?.installing && (
+        <div className="stack-gap">
+          <progress aria-label="Caramel-2 download" max={download.total} value={download.done} />
+          <div className="row-actions">
+            <span className="muted small">{download.done >= download.total ? "Installing…" : `${gb(download.done)} of ${gb(download.total)} GB`}</span>
+            <button className="btn btn--ghost" onClick={() => api.caramelCancel().then(reloadCaramel)}>Cancel download</button>
+          </div>
+        </div>
+      )}
+      {selectedCaramel && !caramel?.installed && download?.available && !download.installing && (
+        <button className="btn btn--ghost" onClick={installCaramel}>Download Caramel-2</button>
+      )}
+      {selectedCaramel && (voiceError || download?.error || caramel?.failed) && (
+        <p className="banner banner--warn" role="status">{voiceError || download?.error || "Caramel-2 couldn’t play. Pixie is using the system voice. Try the preview again."}</p>
+      )}
+      {selectedCaramel && caramel?.installed && (
         <>
           <div className="voices">
+            {[["caramel-2-female", "Female"], ["caramel-2-male", "Male"]].map(([id, label]) => (
+              <button key={id} className={`voice ${s?.caramel_voice === id ? "is-on" : ""}`} onClick={() => previewCaramel(id)}>
+                <b>{label}</b>
+              </button>
+            ))}
+          </div>
+          <label className="field">
+            <span>Preview tone</span>
+            <select value={previewTone} onChange={(event) => setPreviewTone(event.target.value as keyof typeof TONE_PREVIEWS)}>
+              {Object.entries(TONE_PREVIEWS).map(([tone, { label }]) => <option key={tone} value={tone}>{label}</option>)}
+            </select>
+          </label>
+        </>
+      )}
+      {natural && <VoiceDownload />}
+      {((natural && vs?.installed) || (selectedCaramel && caramel?.installed)) && (
+        <>
+          {natural && vs?.installed && <div className="voices">
             {vs.voices.map((v) => (
               <button
                 key={v.id}
@@ -420,7 +506,7 @@ function VoicePanel({ view, onSaved }: { view: SettingsView | null; onSaved: (v:
                 <span>{v.description}</span>
               </button>
             ))}
-          </div>
+          </div>}
           <label className="field" data-sid="voice_speed">
             <span>Speed · {(s?.voice_speed ?? 1).toFixed(2)}×</span>
             <input type="range" min={0.8} max={1.3} step={0.05} value={s?.voice_speed ?? 1} onChange={(e) => save({ voice_speed: parseFloat(e.target.value) })} />
@@ -441,7 +527,7 @@ function VoicePanel({ view, onSaved }: { view: SettingsView | null; onSaved: (v:
           </label>
         </>
       )}
-      {!natural && (
+      {!natural && !selectedCaramel && (
         <>
           <label className="field">
             <span>Voice</span>
@@ -462,7 +548,8 @@ function VoicePanel({ view, onSaved }: { view: SettingsView | null; onSaved: (v:
         </>
       )}
       <div className="row-actions">
-        <button className="btn btn--primary" onClick={() => api.voiceTest()}>Hear it</button>
+        <button className="btn btn--primary" disabled={selectedCaramel && !caramel?.installed} onClick={() => selectedCaramel ? previewCaramel() : api.voiceTest()}>Hear it</button>
+        {selectedCaramel && caramel?.installed && <button className="btn btn--ghost" onClick={() => api.voiceStop()}>Stop preview</button>}
       </div>
       <h3 className="sub">Listening</h3>
       <SpeechEngine view={view} onSaved={onSaved} />
@@ -978,6 +1065,7 @@ function AboutPanel({ view, onSaved }: { view: SettingsView | null; onSaved: (v:
       </div>
       <h3 className="sub" data-sid="credits">Built with</h3>
       <p className="muted small">Pixie is MIT-licensed and stands on open-source work: <b>Excalidraw</b> (the canvas), <b>Mermaid</b> (flowcharts), <b>three.js</b> (3D), <b>React</b> and <b>Tauri</b> (the app), <b>sherpa-onnx</b> and the <b>Kokoro</b> voice (downloaded when you ask for it), and fonts under the SIL Open Font License. Thank you.</p>
+      <p className="muted small"><b>Caramel-2</b> is by Cloudy Softwares Inc. and was distilled from OpenBMB’s VoxCPM2. Both are Apache-2.0.</p>
       <div className="row-actions">
         <button className="btn btn--ghost" onClick={() => api.showNotices()}>Open-source licences</button>
       </div>
@@ -1108,7 +1196,7 @@ function Welcome({ view, onSaved, done }: { view: SettingsView | null; onSaved: 
       {step === 2 && (
         <div className="welcome__step">
           <h2>A few switches</h2>
-          <p className="muted">These let me hear you, see the screen and point at buttons. Everything stays on this {MACHINE} unless a question needs a model.</p>
+          <p className="muted">These let me hear you, see the screen and point at buttons. Everything stays on this {MACHINE} unless a question needs a model{OS === "mac" ? ", or your language needs Apple's speech service" : OS === "windows" ? ", or Windows turns your speech into text online" : ""}.</p>
           <ul className="rows">
             {perms.map((p) => (
               <PermRow key={p.id} p={p} onChange={refresh} />
@@ -1250,7 +1338,7 @@ const INDEX: { tab: Tab; sid?: string; title: string; words: string }[] = [
   { tab: "general", sid: "persona", title: "Personality: Pix, Inos, Xtrem, Eon", words: "persona personality style tone character funny nerdy concise short spicy swear face" },
   { tab: "general", sid: "canvas_use", title: "Drawing: how often Pixie uses the canvas", words: "canvas excalidraw draw diagram sketch whiteboard board proactive often export png svg" },
   { tab: "about", title: "Made by s41r4j", words: "developer author github x twitter credits" },
-  { tab: "voice", title: "Natural voice (Kokoro) or system voice", words: "tts speech speaker download kokoro" },
+  { tab: "voice", title: "Voice engine · Kokoro, Caramel-2 or system", words: "tts speech speaker download kokoro caramel" },
   { tab: "voice", title: "Voice speed", words: "rate fast slow" },
   { tab: "voice", title: "Speech recognition language", words: "locale language dictation listen" },
   { tab: "sounds", title: "Play sounds", words: "mute audio effects" },

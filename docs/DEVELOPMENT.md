@@ -144,9 +144,10 @@ apps/desktop/         Tauri app: src-tauri/ (Rust shell; native/ for Windows and
                       src/ (React views), helper/ (Swift), voice/ (Kokoro sidecar)
 apps/extension/       MV3 browser extension
 crates/core/          data model, events, resource slots, note DSL, report contract, prompts
-crates/llm/           Provider trait + Anthropic Messages client (Claude, DeepSeek)
+crates/llm/           Provider trait + Anthropic Messages and OpenAI-compatible clients
 crates/tools/         BUILD-SPEC §5 tools, path denylist, never-overwrite, the tool loop
-crates/voice/         sound bus (UI sounds)
+crates/voice/         sound bus (UI sounds), text to phonemes for Kokoro
+crates/stt/           Pixie's own speech to text (sherpa-onnx)
 crates/mcp/           MCP stdio client
 crates/native-host/   Chrome native messaging host
 site/                 the website (pages, assets, screenshots; built by scripts/build-site.sh)
@@ -155,3 +156,35 @@ resources/  skills/  docs/  scripts/
 
 Architecture and decisions: [ARCHITECTURE.md](ARCHITECTURE.md). What's open: [ROADMAP.md](ROADMAP.md).
 Third-party licences: `npm run notices` rewrites [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) after a dependency change.
+
+## Caramel-2 voice development
+
+On an Apple Silicon Mac, run `npm run dev` and open Settings → Voice → Caramel-2.
+A debug build can use the upstream setup at `~/Desktop/Voice Model/caramel-2` when its
+`.venv/bin/python` and all five `weights/` files are present. Select a voice and use
+**Preview tone**, **Hear it**, and **Stop preview** to check synthesis and interruption.
+A preview uses fixed sample text and needs no API provider key.
+
+Tagged macOS builds run `scripts/build-caramel-runtime.sh` on Apple Silicon with pinned
+Python and a hash-locked dependency list. The workflow publishes
+`Pixie-Caramel-2-runtime-macos-arm64.tar.gz` and embeds its URL, size and digest through
+`PIXIE_CARAMEL_RUNTIME_URL`, `PIXIE_CARAMEL_RUNTIME_BYTES` and
+`PIXIE_CARAMEL_RUNTIME_SHA256` at build time. The model files come from a pinned Hugging
+Face revision. A completed install lives under `<app_data>/voices/caramel-2-v1` and
+runs offline. Local builds without runtime metadata can use the Desktop setup in debug mode.
+
+The bundled inference implementation comes from Cloudy’s
+`f44268ee688ffb1d857c65905e0e35a5e5dd30f8` with its original licence and notice.
+Pixie exposes the style parameter to streaming so each spoken point can change tone.
+
+To check a release candidate, select Caramel-2 in a fresh Apple Silicon profile, verify that
+download progress appears, and wait for the two voice buttons. Test both voices and the
+five preview tones, interrupt playback, then reopen the same profile offline to confirm
+it uses the installed files. See [Third-party notices](../THIRD_PARTY_NOTICES.md) for credits.
+
+## Acoustic sound assets
+
+Use **Settings → Sounds** to preview the opening, closing, agent and movement cues.
+Run `node scripts/gen-placeholders.mjs --refresh-acoustic` to rebuild the bundled
+acoustic WAV files. The generated cues use the existing manifest slots and filenames.
+See [Resources](../resources/README.md) for the media layout.

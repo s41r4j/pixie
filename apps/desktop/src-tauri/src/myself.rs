@@ -520,11 +520,21 @@ async fn set(app: &AppHandle, changes: &Map<String, Value>) -> Result<String, St
                 }
                 None => fail("a short name".into()),
             },
-            "voice" | "natural_voice" | "kokoro_voice" | "voice_engine" => {
+            "voice" | "natural_voice" | "kokoro_voice" | "caramel_voice" | "voice_engine" => {
                 let s = as_str(v).unwrap_or_default().to_lowercase();
                 if matches!(s.as_str(), "system" | "apple" | "mac" | "windows") {
                     patch.insert("voice_engine".into(), json!("apple"));
                     done.push("system voice".into());
+                } else if matches!(s.as_str(), "caramel" | "caramel-2" | crate::caramel::FEMALE | crate::caramel::MALE) {
+                    if crate::caramel::status(app).installed {
+                        patch.insert("voice_engine".into(), json!("caramel"));
+                        if s == crate::caramel::FEMALE || s == crate::caramel::MALE {
+                            patch.insert("caramel_voice".into(), json!(s));
+                        }
+                        done.push("Caramel-2 voice".into());
+                    } else {
+                        fail("Caramel-2 is unavailable. Open Settings → Voice to check or download it.".into());
+                    }
                 } else if let Some((id, name, _)) = crate::kokoro::VOICES.iter().find(|(id, n, _)| n.to_lowercase() == s || id.to_string() == s) {
                     if !crate::kokoro::installed(&data) {
                         fail("the natural voice isn't downloaded yet; open the voice page so they can get it".into());
@@ -541,7 +551,7 @@ async fn set(app: &AppHandle, changes: &Map<String, Value>) -> Result<String, St
                         fail("the natural voice isn't downloaded yet; open the voice page so they can get it".into());
                     }
                 } else {
-                    fail(format!("one of {}, or system", crate::kokoro::VOICES.iter().map(|v| v.1).collect::<Vec<_>>().join(", ")));
+                    fail(format!("one of {}, Caramel-2, or system", crate::kokoro::VOICES.iter().map(|v| v.1).collect::<Vec<_>>().join(", ")));
                 }
             }
             "voice_speed" | "speed" => match as_num(v) {
@@ -887,7 +897,14 @@ async fn about(app: &AppHandle) -> String {
     let version = app.package_info().version.to_string();
     let platform = if mac { "macOS" } else if cfg!(windows) { "Windows (preview)" } else { "Linux (preview)" };
     let model = st.provider().map(|p| p.label()).unwrap_or_else(|| "none (no API key yet)".into());
-    let voice = if s.voice_engine == "apple" || !crate::kokoro::installed(&data) {
+    let voice = if s.voice_engine == "caramel" {
+        let status = crate::caramel::status(app);
+        if status.installed && !status.failed {
+            format!("Caramel-2 ({}), speed {:.2}×, loudness {}", s.caramel_voice, s.voice_speed, s.voice_loudness)
+        } else {
+            "system voice (Caramel-2 unavailable)".into()
+        }
+    } else if s.voice_engine == "apple" || !crate::kokoro::installed(&data) {
         format!("system voice (rate {:.2}){}", s.speech_rate, if crate::kokoro::installed(&data) { "" } else { "; the natural voice isn't downloaded" })
     } else {
         let name = crate::kokoro::VOICES.iter().find(|v| v.0 == s.kokoro_voice).map(|v| v.1).unwrap_or("Heart");
@@ -1368,7 +1385,17 @@ pub async fn checkup(app: &AppHandle) -> Vec<crate::heal::Check> {
     // The voice.
     let s = st.settings.lock().map(|s| s.clone()).unwrap_or_default();
     let v = crate::kokoro::status(app);
-    out.push(if s.voice_engine == "apple" || !v.supported {
+    out.push(if s.voice_engine == "caramel" {
+        let status = crate::caramel::status(app);
+        let detail = if status.failed {
+            "Caramel-2 playback failed, using the system voice (Settings → Voice)"
+        } else if status.installed {
+            "Caramel-2 is installed"
+        } else {
+            "Caramel-2 is unavailable, using the system voice (Settings → Voice)"
+        };
+        Check { name: "Voice", ok: !status.failed, detail: detail.into() }
+    } else if s.voice_engine == "apple" || !v.supported {
         Check { name: "Voice", ok: true, detail: "system voice".into() }
     } else if v.ready {
         Check { name: "Voice", ok: true, detail: "natural voice installed".into() }

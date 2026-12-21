@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.5 · 2026-12-22
+Caramel-2, an optional natural voice for Apple Silicon, and quieter interface sounds.
+
+- **Caramel-2 on Apple Silicon.** Choose a female or male English voice in Settings → Voice. The first selection downloads about 2.5 GB, then synthesis runs offline. Pixie can give different spoken points a warm, thoughtful, serious, excited, or neutral delivery. Preview both voices and each tone in Settings.
+- **Softer interface sounds.** The notch opens and closes with a pair of muted wooden notes. Agent alerts, dictation, clicks and pointer movement use shorter, quieter cues. Preview and customize each sound in Settings → Sounds.
+- **Upstream voice credits.** Settings → About and the bundled notices credit Caramel-2 by Cloudy Softwares Inc. and its foundation, VoxCPM2 by OpenBMB.
+- **Plainer words about speech recognition.** It runs on your Mac in the languages macOS supports there; for other languages Apple's speech service is used. The app, docs and website now say so.
+- **Security updates** to Vite, DOMPurify and cross-spawn.
+
 ## 0.8.4 · 2026-12-12
 Jobs that run on their own, fail clearly and can be retried, a measured speed, a larger set of playbooks, many more model providers, Claude Code, Codex and ACP agents as the model, and a shared context folder for coding agents.
 

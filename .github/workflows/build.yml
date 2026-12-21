@@ -18,6 +18,7 @@ on:
       - "resources/**"
       - "skills/**"
       - "scripts/finalize-app.mjs"
+      - "scripts/build-caramel-runtime.sh"
       - "Cargo.*"
       - "package*.json"
       - ".github/workflows/build.yml"
@@ -109,6 +110,22 @@ jobs:
           security find-identity -p codesigning "$KC" | grep -q '"Pixie Self-Signed"'
           echo "APPLE_SIGNING_IDENTITY=Pixie Self-Signed" >> "$GITHUB_ENV"
           echo "Self-signed signing on"
+
+      - uses: astral-sh/setup-uv@v7
+        if: env.TAG != ''
+        with:
+          version: "0.14.0"
+      - name: Build optional Caramel-2 runtime
+        if: env.TAG != ''
+        run: |
+          set -euo pipefail
+          asset=Pixie-Caramel-2-runtime-macos-arm64.tar.gz
+          bash scripts/build-caramel-runtime.sh "out/$asset"
+          {
+            echo "PIXIE_CARAMEL_RUNTIME_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$asset"
+            echo "PIXIE_CARAMEL_RUNTIME_BYTES=$(stat -f%z "out/$asset")"
+            echo "PIXIE_CARAMEL_RUNTIME_SHA256=$(shasum -a 256 "out/$asset" | cut -d' ' -f1)"
+          } >> "$GITHUB_ENV"
 
       - name: Build universal app + dmg
         run: npm run app:build:universal
@@ -234,7 +251,7 @@ jobs:
           cp Pixie-macOS-universal.dmg "Pixie_${VERSION}_macOS_universal.dmg"
           cp Pixie-Windows-x64-setup.exe "Pixie_${VERSION}_Windows_x64-setup.exe"
           [ -f Pixie-Linux-x64.AppImage ] && cp Pixie-Linux-x64.AppImage "Pixie_${VERSION}_Linux_x64.AppImage"
-          sha256sum *.dmg *.zip *.exe *.AppImage *.deb > SHA256SUMS.txt 2>/dev/null || sha256sum *.dmg *.zip *.exe > SHA256SUMS.txt
+          sha256sum *.dmg *.zip *.tar.gz *.exe *.AppImage *.deb > SHA256SUMS.txt 2>/dev/null || sha256sum *.dmg *.zip *.tar.gz *.exe > SHA256SUMS.txt
           ls -la
           cd ..
           # Release notes: this version's section of CHANGELOG.md.
@@ -287,6 +304,7 @@ jobs:
           files: |
             dist/Pixie-macOS-universal.dmg
             dist/Pixie-macOS-universal.zip
+            dist/Pixie-Caramel-2-runtime-macos-arm64.tar.gz
             dist/Pixie_*_macOS_universal.dmg
             dist/Pixie-Windows-x64-setup.exe
             dist/Pixie_*_Windows_x64-setup.exe

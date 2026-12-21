@@ -1,0 +1,6 @@
+mlx==0.32.5
+numpy==2.2.6
+pyloudnorm==0.2.0
+scipy==1.15.3
+soundfile==0.13.1
+tokenizers==0.22.2

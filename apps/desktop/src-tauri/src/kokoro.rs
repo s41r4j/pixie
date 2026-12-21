@@ -173,7 +173,7 @@ pub fn start(_app: AppHandle) {
 /// Load the model now if it isn't (they started talking, so an answer is coming).
 pub fn warm(app: &AppHandle) {
     let voice = app.state::<AppState>().settings.lock().map(|s| s.voice_engine.clone()).unwrap_or_default();
-    if voice == "apple" || !available(app) {
+    if matches!(voice.as_str(), "apple" | "caramel") || !available(app) {
         return;
     }
     touch();

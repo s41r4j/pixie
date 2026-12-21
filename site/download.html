@@ -41,8 +41,8 @@
     </div>
     <aside class="dl-side">
       <h3>Before you start</h3>
-      <ul><li>macOS 14 or newer, Apple silicon or Intel</li><li>A Claude, OpenAI or DeepSeek API key</li><li>Mic, Screen Recording and Accessibility (the welcome window walks you through)</li></ul>
-      <div class="note"><b>First launch:</b> right-click Pixie → Open once. Builds without an Apple Developer ID ask you to confirm.</div>
+      <ul><li>macOS 14 or newer, Apple silicon or Intel</li><li>A model: an API key (Claude, OpenAI, DeepSeek and others), a signed-in Claude Code or Codex, or opencode's free models</li><li>Mic, Screen Recording and Accessibility (the welcome window walks you through)</li></ul>
+      <div class="note"><b>First launch:</b> Pixie has no Apple Developer ID, so macOS asks you to confirm. Right-click → Open (macOS 14), or System Settings → Privacy &amp; Security → Open Anyway.</div>
       <h3 style="margin-top:20px">Files in this release</h3>
       <div class="assets" data-assets><a href="https://github.com/s41r4j/pixie/releases"><span>All releases on GitHub</span><span>↗</span></a></div>
     </aside>
@@ -52,11 +52,11 @@ npm ci
 npm run app:build      # target/release/bundle/macos/Pixie.app + .dmg
 npm run app:install    # copy to /Applications and open
 # needs Xcode command-line tools, Rust stable, Node 20+
-# verify a release: shasum -a 256 -c SHA256SUMS.txt</pre></details>
+# verify a release: shasum -a 256 -c --ignore-missing SHA256SUMS.txt</pre></details>
 </div></section>
 
 <section class="pad" style="padding-top:20px"><div class="wrap"><div class="head"><div><span class="eyebrow">Install</span><h2>Three little steps.</h2></div><p>About a minute, then the welcome window takes over.</p></div>
-<div class="steps"><div class="step"><span class="k">01</span><div><h3>Download</h3><p>Grab the universal .dmg above.</p></div></div><div class="step"><span class="k">02</span><div><h3>Drag to Apps</h3><p>Open it and drag Pixie into Applications. First launch: right-click → Open.</p></div></div><div class="step"><span class="k">03</span><div><h3>Say hello</h3><p>Allow the switches, paste a key, test your mic. The natural voice downloads while you go.</p></div></div></div></div></section>
+<div class="steps"><div class="step"><span class="k">01</span><div><h3>Download</h3><p>Grab the universal .dmg above.</p></div></div><div class="step"><span class="k">02</span><div><h3>Drag to Apps</h3><p>Open it and drag Pixie into Applications. If macOS blocks it: System Settings → Privacy &amp; Security → Open Anyway.</p></div></div><div class="step"><span class="k">03</span><div><h3>Say hello</h3><p>Allow the switches, pick a model, test your mic. The natural voice downloads while you go.</p></div></div></div></div></section>
 </main>
 
 <footer><div class="wrap">

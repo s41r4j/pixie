@@ -23,6 +23,8 @@ mod hotkey;
 #[cfg(not(target_os = "macos"))]
 mod native;
 mod canvas;
+mod caramel;
+mod caramel_install;
 mod canvas_kit;
 mod myself;
 mod memory;
@@ -264,6 +266,7 @@ pub fn run() {
             commands::provider_test,
             commands::voices,
             commands::voice_test,
+            commands::voice_stop,
             commands::onboarding_done,
             commands::status,
             commands::models_available,
@@ -273,6 +276,10 @@ pub fn run() {
             commands::guide_hide,
             commands::voice_status,
             commands::voice_install,
+            commands::caramel_status,
+            commands::caramel_install,
+            commands::caramel_cancel,
+            commands::caramel_retry,
             commands::stt_status,
             commands::stt_install,
             commands::stt_remove,
@@ -408,6 +415,7 @@ pub fn run() {
             connectors::start(app.handle().clone());
             browser::start(app.handle().clone());
             kokoro::start(app.handle().clone());
+            caramel_install::sweep(&app.state::<AppState>().data_dir);
             stt::start(app.handle().clone());
             watchdog::start(app.handle().clone());
             routines::start(app.handle().clone());

@@ -1,6 +1,7 @@
 # Pixie on Mac, Windows and Linux
 
-What works where. The Mac is the main platform; Windows and Linux are previews.
+What works where. The Mac is the main platform; Windows and Linux are previews. Latest release:
+0.8.5.
 
 | Mark | Meaning |
 |---|---|
@@ -29,16 +30,18 @@ On Windows and Linux, the Mac's Swift helper is replaced by native code in
 | Rests when idle: the buddy stops redrawing on a still pointer, the shortcut poll halves its rate, fast events go to one window | 🧪 | 🧪 | 🧪 | 0.8.1. Built and unit-tested (poll pacing); the frame loop and event routing are shared code. Needs a day on battery to confirm the saving. |
 | Type as you speak, Experimental (dictated words appear while talking, then the tidied text) | 🧪 | ❌ | ❌ | 0.8.0. Live wherever there's a text cursor (Accessibility, or real keys for terminals like Warp); no cursor, clipboard. Checked by self-test in TextEdit, Terminal and Warp; not yet confirmed by a real dictation. |
 | Long spoken questions kept in full | 🧪 | 🧪 | ❌ | 0.8.0: pieces kept across recognizer restarts. |
-| Voice input (speech to text) | ✅ | 🧪 | ❌ | Mac: Apple Speech, on-device. Windows: Windows speech recognition (needs Settings → Privacy → Speech → Online speech recognition). |
+| Voice input (speech to text) | ✅ | 🧪 | ❌ | Mac: Apple Speech, on-device in languages macOS supports there, otherwise Apple's speech service. Windows: Windows online speech recognition (needs Settings → Privacy → Speech → Online speech recognition). |
 | Pixie's own speech to text (streaming, on-device, English): dictation types as you speak; Settings → Voice | 🧪 | 🧪 | 🧪 | 0.8.1. Mac: recognition checked on recorded speech through the app's audio path (words every ~0.3 s, final text 20 ms after stopping), microphone opened and read, model load ~1 s; live typing into a real text field and real spoken dictation not yet tried. Windows and Linux: compiles; never run. Linux needs xdotool to type. |
 | Live transcript while talking | ✅ | 🧪 | ❌ | |
 | Mic level waveform | ✅ | 🧪 | ❌ | |
 | Spoken answers: system voice | ✅ | 🧪 | 🧪 | Windows voices; Linux uses espeak-ng or pico2wave if installed. |
 | Spoken answers: natural voice (Kokoro) | ✅ | ❌ | ❌ | The voice runtime ships for macOS only so far. Since 0.8.0 Pixie works out the sounds itself, so words missing from Kokoro's word list (and numbers, times, prices) are spoken, not skipped. |
-| Natural voice loudness (Quiet / Normal / Loud) | ✅ | n/a | n/a | Leveled to speech loudness with a limiter (0.8.0). |
-| Words light up as Pixie speaks | ✅ | 🧪 | 🧪 | Windows/Linux time words by length. |
+| Spoken answers: Caramel-2 | ✅ | ❌ | ❌ | 0.8.5. Apple Silicon, two English voices, about 2.5 GB on first selection in builds with the runtime download. The system voice speaks during installation. Desktop preview and fresh install tested on Apple Silicon. |
+| Phrase-level Caramel-2 delivery | ✅ | n/a | n/a | 0.8.5. Neutral, thoughtful, warm, excited and serious. Both voices tested with all five tones. |
+| Natural voice loudness (Quiet / Normal / Loud) | ✅ | n/a | n/a | Kokoro levels speech with a limiter. Caramel-2 applies output gain. |
+| Words light up as Pixie speaks | ✅ | 🧪 | 🧪 | 0.8.5: Caramel-2 aligns cues to the start of each spoken phrase. Windows and Linux estimate word timing by length. |
 | Escape stops Pixie | ✅ | 🧪 | ❌ | |
-| Sounds (starts, finishes, nudges) | ✅ | 🧪 | 🧪 | |
+| Sounds (starts, finishes, nudges) | ✅ | 🧪 | 🧪 | 0.8.5: new acoustic notch, agent and pointer cues. Settings → Sounds can preview or customize each slot. |
 | Ask Pixie about itself ("what can you do?", "what's my shortcut?") | ✅ | 🧪 | 🧪 | Answers from its live setup: version, shortcuts, voice, model, permissions, apps, connectors, memory, updates, usage. |
 | Change Pixie's settings by asking ("talk slower", "use the Emma voice", "turn on the canvas") | ✅ | 🧪 | 🧪 | Several at once, instantly, no clicking through Settings. Keys, permissions and sign-ins stay with you. |
 | "Quit" / "exit" / "close Pixie" | ✅ | 🧪 | 🧪 | Says bye and quits. Any other phrasing goes through the model. |
@@ -118,6 +121,9 @@ On Windows and Linux, the Mac's Swift helper is replaced by native code in
 | Feature | Mac | Windows | Linux | Notes |
 |---|:-:|:-:|:-:|---|
 | Background agents | ✅ | 🧪 | 🧪 | |
+| Routines (jobs that start at set times; Settings → Routines) | 🧪 | 🧪 | 🧪 | 0.8.4. Unit-tested. |
+| Retry and plain error messages on failed jobs; 30-minute idle stop | 🧪 | 🧪 | 🧪 | 0.8.4. |
+| Shared context for coding agents (`~/.pixie`) | 🧪 | 🧪 | 🧪 | 0.8.4. Settings → Coding → Share context. |
 | Explanation notes window | ✅ | 🧪 | 🧪 | |
 | Shell tool | ✅ | 🧪 | 🧪 | Windows: Git Bash when installed, otherwise PowerShell. |
 | Files: read, write, edit, find | ✅ | 🧪 | 🧪 | |
@@ -154,6 +160,9 @@ On Windows and Linux, the Mac's Swift helper is replaced by native code in
 |---|:-:|:-:|:-:|---|
 | Claude, OpenAI, DeepSeek | ✅ | 🧪 | 🧪 | |
 | opencode on this computer (free models, no key) | ✅ | 🧪 | 🧪 | 0.8.0. Checked on the Mac through opencode with DeepSeek Flash (voice, pointing, the pixie tool, a 13-step background job); free models not yet (their quota was used up). Windows untested. |
+| More providers (OpenRouter, Gemini, Groq, Ollama and others, or any OpenAI-compatible server) | 🧪 | 🧪 | 🧪 | 0.8.4. |
+| Claude Code or Codex as the model, no API key | ✅ | 🧪 | 🧪 | 0.8.4. Tried end to end on the Mac. |
+| ACP coding agents as the model or a helper | ✅ | 🧪 | 🧪 | 0.8.4. Tried on the Mac with opencode. |
 | Your own API keys | ✅ | 🧪 | 🧪 | |
 | Live model lists with prices | ✅ | 🧪 | 🧪 | |
 | Separate voice and agents models, fallback | ✅ | 🧪 | 🧪 | |
@@ -172,7 +181,7 @@ On Windows and Linux, the Mac's Swift helper is replaced by native code in
 | General: typed questions get typed answers, shown in the notch | 🧪 | 🧪 | 🧪 | 0.8.0. |
 | General: your name | ✅ | 🧪 | 🧪 | |
 | General: talk / dictate shortcuts | ✅ | 🧪 | ❌ | Windows shows Ctrl / Alt / Win and drops the fn presets. |
-| Voice: natural or system voice, speed, loudness | ✅ | 🟡 | 🟡 | System voice only (loudness is for the natural voice). |
+| Voice: engine, speed and loudness | ✅ | 🟡 | 🟡 | macOS offers Kokoro and system voice, with optional Caramel-2 on Apple Silicon (0.8.5). Windows and Linux use system voices. Loudness controls apply to the on-device neural voices. |
 | Voice: mic test, listening language | ✅ | 🧪 | ❌ | |
 | Sounds: volume, custom sounds | ✅ | 🧪 | 🧪 | |
 | Memory: automatic / only when asked / off, new-chat hour, notes (add, edit, forget, search) | 🧪 | 🧪 | 🧪 | |
@@ -182,8 +191,8 @@ On Windows and Linux, the Mac's Swift helper is replaced by native code in
 | Permissions | ✅ | 🧪 | 🧪 | Windows: links to Microphone and Speech privacy. Linux: which tools to install. |
 | Apps (+ Chrome) | ✅ | 🟡 | 🟡 | Google only on Windows and Linux. No Chrome bridge on Windows. |
 | Connectors (behind Experimental) | ✅ | 🧪 | 🧪 | |
-| Experimental | ✅ | 🧪 | 🧪 | Connectors, 3D explanations. |
-| About | ✅ | 🧪 | 🧪 | |
+| Routines | 🧪 | 🧪 | 🧪 | 0.8.4. |
+| About (with Speed, 0.8.4) | ✅ | 🧪 | 🧪 | |
 | Onboarding (welcome steps) | ✅ | 🧪 | 🧪 | |
 | General: personality (Pix, Inos, Xtrem with Spicy, Eon) and drawing | 🧪 | 🧪 | 🧪 | The face changes in the notch, the buddy and Settings. |
 | Experimental | ✅ | 🧪 | 🧪 | Connectors, 3D explanations. |
@@ -193,7 +202,7 @@ On Windows and Linux, the Mac's Swift helper is replaced by native code in
 
 | Feature | Mac | Windows | Linux | Notes |
 |---|:-:|:-:|:-:|---|
-| Installer | ✅ | ✅ | 🧪 | Universal .dmg · NSIS .exe · .AppImage and .deb (CI job added, first run pending). |
+| Installer | ✅ | ✅ | 🧪 | Universal .dmg · NSIS .exe · .AppImage and .deb (all three built and published by CI in 0.8.4). |
 | Tray / menu bar icon | ✅ | 🧪 | 🧪 | Linux needs an AppIndicator-capable desktop. |
 | Reopen from the Dock opens Settings | ✅ | n/a | n/a | |
 | One copy at a time | ✅ | 🧪 | 🧪 | |
@@ -201,4 +210,4 @@ On Windows and Linux, the Mac's Swift helper is replaced by native code in
 | Auto update from GitHub Releases | 🧪 | 🧪 | 🧪 | Signed `latest.json`; checks on launch and every 6 h, downloads and verifies, then asks in the update window (since 0.8.2). Starts working from the first release built with the signing key. |
 | Open at login | ❌ | ❌ | ❌ | |
 | CI checks (clippy + tests) | ✅ | 🧪 | 🧪 | Windows and Linux jobs added to `ci.yml`. |
-| Press kit on the website | ✅ | ✅ | ✅ | pixie.s41r4j.in/press.html: logos, faces, icon, GIFs, screenshots, colours, fonts and words, file by file or one ZIP (since 0.8.3). Built and checked locally; goes live with the next website deploy. |
+| Press kit on the website | ✅ | ✅ | ✅ | pixie.s41r4j.in/press.html: logos, faces, icon, GIFs, screenshots, colours, fonts and words, file by file or one ZIP (since 0.8.3). |

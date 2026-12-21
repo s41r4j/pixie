@@ -20,7 +20,8 @@ Pixie's code and binary are still called `Pixie` (identifier `pixie.s41r4j.in`).
                  AVSpeechSynthesizer · AX ·
                  WebKit PDF · PDFKit text
 
- pixie-voice (C, sherpa-onnx Kokoro): natural voice, loaded on demand, unloaded when quiet
+ pixie-voice (C, sherpa-onnx): Kokoro WAV synthesis on macOS
+ Caramel-2 (Python, MLX): 48 kHz PCM streamed to the Swift helper on Apple Silicon
  Windows / Linux: no Swift helper; src-tauri/src/native/ answers the same commands in-process
    (Windows: GDI capture, Windows OCR, UI Automation, SendInput, WinRT speech in and out;
     Linux: grim/scrot, tesseract, xdotool, espeak-ng)
@@ -45,12 +46,13 @@ Pixie's code and binary are still called `Pixie` (identifier `pixie.s41r4j.in`).
    images and screen sharing is on. Usage records uncached, cache-read and cache-write tokens and
    prices each at its own rate (`usage.rs`). Jobs cap a tool result at 20k characters and stub
    results older than the last 6 steps from step 15, every 10 steps (`agent.rs`).
-4. Streamed answer → cut at sentence ends → spoken while still streaming, by Kokoro (when
-   installed; it starts loading as soon as they start talking) or the system voice. For Kokoro,
-   Pixie writes numbers and symbols out and turns words into phonemes itself
-   (`pixie_voice::say`, with the model's lexicon plus fallbacks), and the sidecar levels the
-   audio to speech loudness;
-   `speak_word` events light up words in the notch.
+4. `SpeechStream` cuts the streamed answer into phrases and routes them through
+   `speech.rs` to the selected engine. Kokoro warms when the user starts talking.
+   `pixie_voice::say` expands numbers and symbols and produces phonemes for Kokoro's
+   sidecar. The helper plays the resulting WAV and estimates `speak_word` events from
+   its duration. The system voice uses native speech events. Caramel-2 streams PCM and
+   emits phrase start and end events. Pixie uses the system voice when the selected
+   engine is unavailable.
 5. Tools during the turn: `highlight`, `draw` (overlay), `mac_step` (AX), `note`/`note_answer`
    (the paper card), `start_job`, web, device, browser, apps, connectors, `canvas` (Excalidraw,
    used on its own when it helps; Settings → General → Drawing), `memory`, `pixie` and `look`.
@@ -63,6 +65,27 @@ Pixie's code and binary are still called `Pixie` (identifier `pixie.s41r4j.in`).
 6. Today's chat carries on all day (last 12 turns in full, older ones summarised). The notch collapses
    7 s after speech ends unless hovered.
 
+## Caramel-2 and interface audio
+
+- On Apple Silicon, `caramel.rs` starts a persistent Python/MLX worker the first time
+  Caramel-2 is used and unloads it after two idle minutes. `resources/caramel/worker.py`
+  sends 48 kHz mono PCM over JSON lines. The Swift helper plays buffers through
+  `AVAudioEngine` and applies playback rate and gain. Stop invalidates queued speech
+  and interrupts playback and active synthesis.
+- Spoken Caramel-2 turns can carry a `[[tone serious]]`-style tag before a point.
+  `narrate.rs` filters those tags out of displayed text, history and speech input.
+  `SpeechStream` starts a new phrase at a tone boundary and passes one of five styles
+  to MLX. Each Caramel-2 phrase runs its pointer and drawing cues at playback start.
+- Selecting Caramel-2 in Settings → Voice starts `caramel_install.rs` when files are
+  missing. The installer downloads the release runtime from GitHub and the five model
+  files from a pinned Hugging Face revision. It verifies the expected sizes and SHA-256
+  digests in a staging directory, then moves the install into
+  `<app_data>/voices/caramel-2-v1`. During installation or after a playback failure,
+  the system voice handles subsequent phrases.
+- The sound bus in `crates/voice` plays interface sounds by slot from the resource
+  manifest. The acoustic notch pair uses `agent-launch` and `agent-close`. Slot names
+  keep user sound files, gains and mute settings associated with the same events.
+
 ## opencode as the model
 
 `src/opencode.rs`. When Settings picks opencode, `opencode::run_agent` replaces Pixie's tool
@@ -74,6 +97,14 @@ back over a localhost HTTP MCP endpoint with a bearer token; each call is routed
 session id to that turn's `ToolCtx` and run by `pixie_tools::execute`. Text streams from
 `/api/event`; usage goes to usage.jsonl. `OpencodeProvider` answers plain text calls
 (summaries, memory) through `/api/experimental/generate/text`.
+
+## Other models, routines and shared context (0.8.4)
+
+- `harness.rs` runs Claude Code or the Codex CLI as the model; `acp.rs` speaks the Agent Client
+  Protocol to other coding agents, as the model or as a `delegate` helper.
+- `routines.rs`: a 30 s clock starts due routines as background jobs.
+- `context.rs`: read-only copies of today's chat, memory and recent jobs in `~/.pixie` for coding
+  agents (`share_context`).
 
 ## Jobs
 
@@ -205,7 +236,7 @@ from the note window continue the same conversation.
 | Topic | Choice | Next |
 |---|---|---|
 | Native APIs | Swift helper sidecar over JSON lines on macOS; in-process native layer on Windows/Linux | none |
-| STT / TTS | Apple Speech on-device; Kokoro (local) or the system voice for answers | Streaming cloud STT/TTS adapters |
+| STT / TTS | Apple Speech (on-device where the language supports it); Kokoro (local) or the system voice for answers | Streaming cloud STT/TTS adapters |
 | Models | Anthropic Messages for Claude and DeepSeek, an OpenAI client, live model lists with prices | none |
 | Hotkey | Polling `CGEventSourceFlagsState` (no permission needed) | Event tap to swallow keys |
 | Notch window | Transparent borderless NSWindow over the menu bar; click-through except the drawn shape (`hit.rs`) | NSPanel subclass |

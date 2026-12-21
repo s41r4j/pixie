@@ -501,6 +501,7 @@ pub fn settings_set(app: AppHandle, patch: Value) -> Result<SettingsView, String
     let connectors_was = state.settings.lock().map(|s| s.experiment(crate::connectors::FLAG)).unwrap_or(false);
     let provider_was = state.settings.lock().map(|s| s.provider.clone()).unwrap_or_default();
     let notch_was = state.settings.lock().map(|s| s.notch_screen.clone()).unwrap_or_default();
+    let voice_was = state.settings.lock_ok().voice_engine.clone();
     {
         let mut s = state.settings.lock_ok();
         let mut cur = serde_json::to_value(&*s).map_err(|e| e.to_string())?;
@@ -539,6 +540,9 @@ pub fn settings_set(app: AppHandle, patch: Value) -> Result<SettingsView, String
         }
         crate::hotkey::configure(&s.shortcut_talk, &s.shortcut_dictate);
         crate::hotkey::set_dictate_toggle(s.dictate_mode == "toggle");
+    }
+    if state.settings.lock_ok().voice_engine != voice_was {
+        crate::speech::stop(&app);
     }
     state.reload_provider();
     if state.settings.lock().map(|s| s.share_context).unwrap_or(true) {
@@ -660,9 +664,18 @@ pub async fn voices(app: AppHandle) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn voice_test(app: AppHandle, text: Option<String>) {
+pub fn voice_test(app: AppHandle, text: Option<String>, tone: Option<crate::caramel::Tone>) {
     let line = text.unwrap_or_else(|| "Hi! Hold control and option, and ask me anything about your screen.".into());
-    crate::speech::speak(&app, "test", &line);
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static PREVIEW: AtomicU64 = AtomicU64::new(0);
+    let id = format!("preview-{}", PREVIEW.fetch_add(1, Ordering::Relaxed));
+    crate::speech::stop(&app);
+    crate::speech::speak_with_tone(&app, &id, &line, tone.unwrap_or_default());
+}
+
+#[tauri::command]
+pub fn voice_stop(app: AppHandle) {
+    crate::speech::stop(&app);
 }
 
 #[tauri::command]
@@ -673,6 +686,26 @@ pub fn voice_status(app: AppHandle) -> crate::kokoro::Status {
 #[tauri::command]
 pub fn voice_install(app: AppHandle) -> Result<(), String> {
     crate::kokoro::install(app)
+}
+
+#[tauri::command]
+pub fn caramel_status(app: AppHandle) -> crate::caramel::Status {
+    crate::caramel::status(&app)
+}
+
+#[tauri::command]
+pub fn caramel_install(app: AppHandle) -> Result<(), String> {
+    crate::caramel_install::install(app)
+}
+
+#[tauri::command]
+pub fn caramel_cancel() {
+    crate::caramel_install::cancel();
+}
+
+#[tauri::command]
+pub fn caramel_retry() {
+    crate::caramel::retry();
 }
 
 #[tauri::command]

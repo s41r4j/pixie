@@ -1537,6 +1537,99 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     var playing: Bool { current != nil }
 }
 
+// Caramel sends 48 kHz mono PCM in order. A phrase starts with its first buffer and
+// ends only when the output device has played the last buffer.
+final class StreamingVoice {
+    private let engine = AVAudioEngine()
+    private let node = AVAudioPlayerNode()
+    private let pitch = AVAudioUnitTimePitch()
+    private let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
+    private var utterance: String?
+    private var serial = 0
+    private var pending = 0
+    private var finished = false
+
+    init() {
+        engine.attach(node)
+        engine.attach(pitch)
+        engine.connect(node, to: pitch, format: format)
+        engine.connect(pitch, to: engine.mainMixerNode, format: format)
+        // Headphones plugged in or out stop the engine; carry on with the new output.
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            guard let self = self, self.utterance != nil, !self.engine.isRunning else { return }
+            do {
+                try self.engine.start()
+                self.node.play()
+            } catch {
+                self.stop()
+            }
+        }
+    }
+
+    func append(_ id: String, pcm: String, gain: Float, rate: Float) throws {
+        guard let data = Data(base64Encoded: pcm), !data.isEmpty, data.count.isMultiple(of: 2),
+              data.count <= 96_000, utterance == nil || utterance == id,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(data.count / 2)),
+              let samples = buffer.floatChannelData?[0] else {
+            throw NSError(domain: "PixieStreamingVoice", code: 1)
+        }
+        buffer.frameLength = buffer.frameCapacity
+        data.withUnsafeBytes { bytes in
+            for frame in 0..<Int(buffer.frameLength) {
+                let raw = bytes.loadUnaligned(fromByteOffset: frame * 2, as: Int16.self)
+                samples[frame] = Float(Int16(littleEndian: raw)) / 32768
+            }
+        }
+        let first = utterance == nil
+        if first {
+            try engine.start()
+            utterance = id
+            node.volume = gain
+            pitch.rate = rate
+        }
+        pending += 1
+        let ticket = serial
+        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self = self, self.serial == ticket else { return }
+                self.pending -= 1
+                self.completeIfDrained()
+            }
+        }
+        if first {
+            node.play()
+            emit("speak_start", ["id": id, "phrase_cues": true])
+        }
+    }
+
+    func finish(_ id: String) {
+        guard utterance == id else { return }
+        finished = true
+        completeIfDrained()
+    }
+
+    private func completeIfDrained() {
+        guard finished, pending == 0, let id = utterance else { return }
+        reset()
+        emit("speak_end", ["id": id, "cancelled": false])
+    }
+
+    func stop(_ id: String? = nil, notify: Bool = true) {
+        guard let active = utterance, id == nil || active == id else { return }
+        reset()
+        if notify { emit("speak_end", ["id": active, "cancelled": true]) }
+    }
+
+    private func reset() {
+        serial += 1
+        node.stop()
+        engine.stop()
+        utterance = nil
+        pending = 0
+        finished = false
+    }
+}
+
 // MARK: - Calendar, Reminders, Contacts (EventKit / Contacts; permission is asked once, by Pixie)
 
 enum PIM {
@@ -1727,6 +1820,7 @@ enum PIM {
 let listener = Listener()
 let speaker = Speaker()
 let player = Player()
+var streamingVoice: StreamingVoice?
 var keep: [AnyObject] = []
 
 func str(_ a: [String: Any], _ k: String) -> String? { a[k] as? String }
@@ -1841,6 +1935,23 @@ func handle(_ line: String) {
         case "speak_stop":
             speaker.stop()
             player.stop()
+            streamingVoice?.stop()
+            reply(id)
+        case "caramel_chunk":
+            do {
+                if streamingVoice == nil { streamingVoice = StreamingVoice() }
+                try streamingVoice?.append(str(args, "utterance") ?? "", pcm: str(args, "pcm") ?? "",
+                                          gain: Float(args["gain"] as? Double ?? 0.85),
+                                          rate: Float(args["rate"] as? Double ?? 1))
+                reply(id)
+            } catch {
+                fail(id, "Streaming voice playback could not start: \(error.localizedDescription)")
+            }
+        case "caramel_finish":
+            streamingVoice?.finish(str(args, "utterance") ?? "")
+            reply(id)
+        case "caramel_abort":
+            streamingVoice?.stop(str(args, "utterance") ?? "", notify: false)
             reply(id)
         case "play":
             player.enqueue(id: str(args, "utterance") ?? "", path: str(args, "path") ?? "", text: str(args, "text") ?? "")

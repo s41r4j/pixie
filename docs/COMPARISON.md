@@ -15,9 +15,9 @@ build). Nothing here comes from running or decompiling it.
 | Pointing and marks timed to speech | Yes, anchored to the page when it scrolls | Marks timed to the voice (`narrate.rs`); **no scroll anchoring** |
 | Drawing, 2D and 3D | Yes | Excalidraw canvas, 3D scenes and 41 kits (`canvas_kit.rs`, `scene3d.rs`, `kits.rs`) |
 | Background jobs | Named, resumable, Stop, Retry, 20-minute idle stop | Jobs with plan, progress, ask, cancel (`jobs.rs`); Retry, plain error messages and a 30-minute idle stop added; **no names** |
-| Repeating tasks ("every Monday at 9") | Yes (Mac) | `routines.rs` (added after this audit): the `routine` tool adds, lists, pauses and removes them; a 30 s clock starts due ones as background jobs. Unit-tested, **not yet tried live**; no Settings list yet |
+| Repeating tasks ("every Monday at 9") | Yes (Mac) | `routines.rs` (added after this audit, shipped in 0.8.4): the `routine` tool adds, lists, pauses and removes them, with a list in Settings → Routines; a 30 s clock starts due ones as background jobs. Unit-tested, **not yet tried live** |
 | Suggestions and next-step pills | Yes | **None found** |
-| Coding agents as the chat model | Claude Code, Codex, OpenCode and any ACP agent | Claude Code, Codex CLI and opencode (`harness.rs`, `opencode.rs`); no ACP. Tool calls checked end to end with Claude Code only |
+| Coding agents as the chat model | Claude Code, Codex, OpenCode and any ACP agent | Since 0.8.4: Claude Code, Codex CLI, opencode and ACP agents (`harness.rs`, `acp.rs`, `opencode.rs`). Claude Code, Codex and opencode (over ACP) tried end to end with tool calls |
 | Computer control | Mouse and typing, with permission | `mac_step` (click, type, UI tree) with a risky-action check (`safety.rs`) |
 | "Always approve" that sticks | Yes | Partly: an Allow for a button or menu choice covers the same action for 5 minutes (`safety.rs`, memory only). Typed commands and messages always ask |
 | Skills / app know-how | About 100 | 18 playbooks in `skills/` (5 original, 13 added after this audit: files, spreadsheets, writing, code review, git, summaries, translation, planning, learning, troubleshooting, data analysis, shopping research, meeting notes) plus MCP connectors |
